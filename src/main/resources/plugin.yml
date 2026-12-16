@@ -1,0 +1,13 @@
+name: CraftisMine
+version: 0.1.0
+main: cn.craftismine.paper.Main
+api-version: '26.3'
+commands:
+  craftismine:
+    permission: craftismine.admin
+    usage: /craftismine check|reload|list|inspect|why [trigger]|give <id>
+permissions:
+  craftismine.admin:
+    default: op
+  craftismine.demo:
+    default: false

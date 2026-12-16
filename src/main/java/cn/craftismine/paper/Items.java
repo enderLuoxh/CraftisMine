@@ -1,0 +1,55 @@
+package cn.craftismine.paper;
+
+import cn.craftismine.api.CraftisMine.*;
+import cn.craftismine.rules.Recognition;
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import net.kyori.adventure.text.Component;
+import org.bukkit.*;
+import org.bukkit.inventory.*;
+import org.bukkit.persistence.PersistentDataType;
+import java.util.*;
+
+final class Items {
+    private static final NamespacedKey ID = new NamespacedKey("craftismine","id");
+    private static final NamespacedKey REV = new NamespacedKey("craftismine","revision");
+
+    static ItemStack build(Definition d) {
+        var stack = ItemStack.of(Material.valueOf(d.material()));
+        stack.editMeta(meta -> {
+            meta.displayName(Component.text(d.display()));
+            meta.setItemModel(Objects.requireNonNull(NamespacedKey.fromString(d.javaModel())));
+            var data = meta.getPersistentDataContainer();
+            data.set(ID,PersistentDataType.STRING,d.id());
+            data.set(REV,PersistentDataType.INTEGER,d.revision());
+        });
+        return stack;
+    }
+
+    static Optional<Identity> identify(Map<String,Definition> definitions, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return Optional.empty();
+        var data = stack.getPersistentDataContainer();
+        boolean tagged = data.has(ID) || data.has(REV);
+        boolean legacy = !tagged && stack.getType()==Material.NETHERITE_HELMET;
+        try {
+            return Recognition.match(definitions, stack.getType().name(), tagged,
+            data.has(ID,PersistentDataType.STRING) ? data.get(ID,PersistentDataType.STRING) : null,
+            data.has(REV,PersistentDataType.INTEGER) ? data.get(REV,PersistentDataType.INTEGER) : null,
+            legacy && marker(stack,"alice_halo"), legacy && marker(stack,"kei_halo"));
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException | RuntimeException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private static boolean marker(ItemStack stack, String name)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        return ArgumentTypes.itemPredicate().parse(new com.mojang.brigadier.StringReader("minecraft:netherite_helmet[minecraft:custom_data~{"
+                +name+":1}]")).test(stack);
+    }
+
+    static boolean material(String name) {
+        try {
+            var m = Material.valueOf(name);
+            return !m.isAir() && m.isItem() && m != Material.TOTEM_OF_UNDYING;
+        } catch (IllegalArgumentException ex) { return false; }
+    }
+}

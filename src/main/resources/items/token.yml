@@ -1,0 +1,10 @@
+schema: 1
+id: craftismine:token
+revision: 1
+enabled: false
+material: PAPER
+display: 测试纸片
+slot: NONE
+java_model: minecraft:paper
+bedrock_id: craftismine:token
+effects: []

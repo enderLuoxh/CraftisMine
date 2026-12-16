@@ -1,0 +1,12 @@
+schema: 1
+id: craftismine:cap
+revision: 1
+enabled: false
+material: LEATHER_HELMET
+display: 测试帽
+slot: HEAD
+java_model: minecraft:leather_helmet
+bedrock_id: craftismine:cap
+effects:
+  - type: wear_cue
+    threshold: 1

@@ -1,0 +1,12 @@
+schema: 1
+id: craftismine:hand
+revision: 1
+enabled: false
+material: STICK
+display: 测试短棒
+slot: HAND
+java_model: minecraft:stick
+bedrock_id: craftismine:hand
+effects:
+  - type: hit_cue
+    threshold: 1
