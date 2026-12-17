@@ -35,7 +35,7 @@ public final class Catalog {
         }
         for (var d : all.values()) d.recipe().ifPresent(r -> {
             require(r.key().matches("craftismine:[a-z0-9_./-]+") && keys.add(r.key())
-                && !r.ingredients().isEmpty() && r.ingredients().size()<=9
+                && validRecipe(r)
                 && shapes.add(r.ingredients().stream().sorted().toList()), d.id()+" duplicate/invalid recipe");
             for (var i : r.ingredients()) {
                 var ref = all.get(i);
@@ -54,6 +54,30 @@ public final class Catalog {
         var next = validate(input,material);
         install.accept(next);
         snapshot = next;
+    }
+
+    private static boolean validRecipe(Recipe r) {
+        if (r.count()<1 || r.count()>64 || r.ingredients().isEmpty() || r.ingredients().size()>9) return false;
+        if (r.shape()==null) return true;
+        var pattern = r.shape().pattern();
+        if (pattern.isEmpty() || pattern.size()>3) return false;
+        int width = pattern.get(0).length();
+        if (width<1 || width>3) return false;
+        var used = new HashSet<Character>();
+        var flat = new ArrayList<String>();
+        for (var row : pattern) {
+            if (row.length()!=width) return false;
+            for (int i=0;i<row.length();i++) {
+                char symbol = row.charAt(i);
+                if (symbol==' ') continue;
+                if (Character.isWhitespace(symbol)) return false;
+                var ref = r.shape().ingredients().get(symbol);
+                if (ref==null || ref.isBlank()) return false;
+                used.add(symbol);
+                flat.add(ref);
+            }
+        }
+        return used.equals(r.shape().ingredients().keySet()) && flat.equals(r.ingredients());
     }
 
     private static void require(boolean ok,String reason) {

@@ -1,0 +1,48 @@
+# 0.2 验证记录
+
+日期：2026-12-17。环境：Windows 11、JDK 25.0.1（Zulu）、Gradle 9.5.1 wrapper、Paper 26.3 build 277（stable）。
+
+## 离线与构建
+
+- `gradlew.bat clean build --console=plain`：成功；产出 `build/libs/CraftisMine.jar`（插件版本 0.2.0）。
+- `verify.ps1 -Jdk <JDK25> -PaperHome <Paper 26.3 server>`：成功；内存编译 31 个类并运行 `Regression` 全部断言。
+- `Regression` 覆盖：源码分层/原版组件禁用扫描；样例 YAML；有序配方展平、数量范围、非法图案/字符/引用、自引、同材料冲突；阈值/ID/配方冲突回滚；PDC/旧版身份；区域 Gate/会话撤销；事件去重与权限函数；服务注册/注销与过期 API。
+
+## 本地 Paper 26.3 烟测
+
+测试物品（写入测试服 `plugins/CraftisMine/items/`）：
+
+- `craftismine:magic_sugar`：`SUGAR` 底材的自定义物品，无配方。
+- `craftismine:magic_candy`：有序配方 ` S / SRS / S`（`S=craftismine:magic_sugar`，`R=minecraft:redstone`），产物数量 2。
+- `craftismine:custom_leather`：`LEATHER` 底材的自定义物品。
+- `craftismine:magic_cap`：有序配方 `LLL / L L`（`L=craftismine:custom_leather`），与原版皮革帽图案相同。
+- `craftismine:custom_paper` 与 `craftismine:paper_note`：后者为无序配方，只接受 `minecraft:paper`（无额外组件）。
+
+通过 RCON 与测试插件验证了 32 项断言：
+
+1. `/craftismine reload` 成功加载 6 个启用物品；`/craftismine list` 与 `/craftismine recipes` 输出正确（含 3 个配方及形态/产物数量）。
+2. `CraftisMine.create` / `identify` 产出并识别带 PDC 的完整 ItemStack；普通糖/皮革/纸均不被识别。
+3. 配方结果保留物品组件与数量（糖果为 2 个、其余为 1 个）。
+4. 用真实 `Server.getCraftingRecipe(ItemStack[], World)` 查询：
+   - 5 个自定义糖 + 红石摆成糖果图案 → 选中 `craftismine:magic_candy_shaped`；
+   - 同样图案换普通糖 → 无配方结果（不会产出糖果）；
+   - 5 个自定义皮革摆成皮革帽图案 → 选中 `craftismine:magic_cap_shaped`（运行时配方优先于原版 `minecraft:leather_helmet`）；
+   - 同样图案换普通皮革 → 仍为 `minecraft:leather_helmet`；
+   - 单张自定义纸不满足 `paper_note` 的 `minecraft:paper` 材料；单张普通纸仍可合成 `paper_note`。
+5. 通过 `PluginManager.callEvent` 派发真实 Paper 事件（使用代理合成格/容器视图）：
+   - `PrepareItemCraftEvent` 在非本插件配方且含自定义物品时清空结果；本插件配方或纯普通物品时不清空。
+   - `CraftItemEvent` 同上，作为取消点击的兜底。
+   - `PrepareAnvilEvent` 经由共享的 `PrepareResultEvent` 监听器清空含自定义物品的结果。
+   - `PrepareResultEvent`（切石机）清空含自定义物品的结果。
+   - `BlockCookEvent`（熔炉/营火）取消自定义来源的熔炼，普通来源不受影响。
+   - `BrewEvent` 取消含自定义原料的酿造，普通原料不受影响。
+   - `CrafterCraftEvent` 取消非本插件配方且含自定义输入的制作，本插件配方不受影响。
+6. 回滚：把 `magic_cap` 的 `count` 改为 2（超过头盔最大堆叠）后 `/craftismine reload` 报错且旧物品/旧配方仍可用（再次运行测试插件断言全部通过）；恢复配置后 reload 正常。
+
+## 未在本次环境验证
+
+- 真实玩家客户端操作（鼠标拿取、Shift 批量合成、配方书 UI 展示）。
+- DogCore / 战域提供者在真实服务端的联调。
+- 客户端资源包、Geyser 基岩端素材与交互。
+- 与 CraftEngine 等其他自定义物品插件的组合；本版本不把 CraftEngine 物品纳入 PDC 保护，也不依赖 CraftEngine。
+- 正式服部署与合并到 main。

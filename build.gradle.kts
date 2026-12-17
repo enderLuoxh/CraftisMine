@@ -1,7 +1,7 @@
 plugins { java }
 
 group = "cn.craftismine"
-version = "0.1.0"
+version = "0.2.0"
 
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 repositories {
@@ -10,7 +10,7 @@ repositories {
     maven("https://libraries.minecraft.net/")
 }
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
+    compileOnly("io.papermc.paper:paper-api:26.3.build.277-stable")
     compileOnly("org.yaml:snakeyaml:2.2")
     compileOnly("com.mojang:brigadier:1.3.11")
 }
@@ -24,5 +24,7 @@ val regression by tasks.registering(JavaExec::class) {
     enableAssertions = true
 }
 tasks.check { dependsOn(regression) }
+// The JUnit-free regression suite runs through the `regression` task above, not Gradle's test discovery.
+tasks.test { failOnNoDiscoveredTests = false }
 tasks.withType<JavaCompile>().configureEach { options.encoding = "UTF-8" }
 tasks.jar { archiveFileName.set("CraftisMine.jar") }

@@ -40,6 +40,18 @@ final class Items {
         }
     }
 
+    /**
+     * True for any item that is recognised as a CraftisMine item, and also for stale
+     * items that still carry our PDC marker after a definition was disabled or revised.
+     * Such items must never be consumed by a vanilla recipe.
+     */
+    static boolean isProtected(Map<String,Definition> definitions, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (identify(definitions, stack).isPresent()) return true;
+        var data = stack.getPersistentDataContainer();
+        return data.has(ID) || data.has(REV);
+    }
+
     private static boolean marker(ItemStack stack, String name)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         return ArgumentTypes.itemPredicate().parse(new com.mojang.brigadier.StringReader("minecraft:netherite_helmet[minecraft:custom_data~{"

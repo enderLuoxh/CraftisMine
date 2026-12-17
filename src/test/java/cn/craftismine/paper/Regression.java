@@ -43,6 +43,32 @@ public final class Regression {
         var catalog = new Catalog();
         assert defs.size()==3 && catalog.validate(defs,m -> true).isEmpty();
         var cap = defs.stream().filter(d -> d.slot()==Slot.HEAD).findFirst().orElseThrow();
+        var token = defs.stream().filter(d -> d.id().equals("craftismine:token")).findFirst().orElseThrow();
+        var sampleShape = cap.recipe().orElseThrow();
+        assert sampleShape.shaped() && sampleShape.count()==1
+            && sampleShape.shape().pattern().equals(List.of(" A ","ABA"," A "))
+            && sampleShape.ingredients().equals(List.of("minecraft:leather","minecraft:leather",
+                "craftismine:token","minecraft:leather","minecraft:leather"));
+        var shaped = new Recipe("craftismine:shaped_cap", sampleShape.ingredients(), sampleShape.shape(), 1);
+        var enabledCap = withRecipe(cap,shaped,true);
+        var enabledToken = withRecipe(token,null,true);
+        var handDef = defs.stream().filter(d -> d.slot()==Slot.HAND).findFirst().orElseThrow();
+        var shapedBook = catalog.validate(List.of(enabledCap,enabledToken),m -> true);
+        assert shapedBook.size()==2 && shapedBook.get("craftismine:cap").recipe().orElseThrow().shaped();
+        for (var bad : List.of(
+                new Recipe("craftismine:bad", List.of("minecraft:leather"), null, 0),
+                new Recipe("craftismine:bad", List.of("minecraft:leather"), null, 65),
+                Recipe.shaped("craftismine:bad",List.of("AB","A"),Map.of('A',"minecraft:leather",'B',"craftismine:token"),1),
+                Recipe.shaped("craftismine:bad",List.of("ABAB"),Map.of('A',"minecraft:leather",'B',"craftismine:token"),1),
+                Recipe.shaped("craftismine:bad",List.of("A"),Map.of('A',"minecraft:leather",'B',"minecraft:leather"),1),
+                new Recipe("craftismine:bad", List.of("minecraft:leather"),
+                    new Shape(List.of("AB"),Map.of('A',"minecraft:leather",'B',"craftismine:token")), 1)))
+            rejected(() -> catalog.validate(List.of(withRecipe(cap,bad,true)),m -> true));
+        rejected(() -> catalog.validate(List.of(withRecipe(token,
+            Recipe.shaped("craftismine:bad",List.of("A"),Map.of('A',"craftismine:token"),1),true)),m -> true));
+        rejected(() -> catalog.validate(List.of(enabledCap,enabledToken,
+            withRecipe(handDef,new Recipe("craftismine:same_shape",sampleShape.ingredients(),null,1),true)),m -> true));
+        System.out.println("PASS shaped pattern flattening, result counts, invalid shapes and same-material collisions");
         var valid = change(cap,new WearCue(1),null);
         catalog.reload(List.of(valid),m -> true,x -> {});
         var old = catalog.current();
@@ -128,6 +154,11 @@ public final class Regression {
     private static Definition change(Definition d,Effect e,Recipe r) {
         return new Definition(d.id(),1,true,d.material(),d.display(),d.slot(),d.javaModel(),d.bedrockId(),
             Optional.ofNullable(r),List.of(e));
+    }
+
+    private static Definition withRecipe(Definition d,Recipe r,boolean enabled) {
+        return new Definition(d.id(),d.revision(),enabled,d.material(),d.display(),d.slot(),d.javaModel(),d.bedrockId(),
+            Optional.ofNullable(r),d.effects());
     }
 
     private static void services(Catalog catalog) {

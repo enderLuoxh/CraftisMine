@@ -38,6 +38,7 @@ public final class Main extends JavaPlugin implements Listener {
         try { load(false); }
         catch (Exception ex) { getLogger().severe("Empty registry. "+ex.getMessage()); }
         getServer().getPluginManager().registerEvents(this,this);
+        getServer().getPluginManager().registerEvents(new RecipeIsolation(catalog,recipes),this);
         api.start(getServer().getServicesManager(),this);
         reset();
         getServer().getScheduler().runTaskTimer(this,() -> {
@@ -167,6 +168,16 @@ public final class Main extends JavaPlugin implements Listener {
                 case "check" -> { load(true); sender.sendMessage("配置有效，未检查客户端素材"); }
                 case "reload" -> { load(false); reset(); sender.sendMessage("已加载 "+catalog.current().size()); }
                 case "list" -> sender.sendMessage(catalog.current().keySet().toString());
+                case "recipes" -> {
+                    var active = recipes.snapshot();
+                    if (active.isEmpty()) sender.sendMessage("当前没有已注册配方");
+                    else sender.sendMessage(active.entrySet().stream().map(e -> {
+                        var r = e.getValue();
+                        var shape = r instanceof org.bukkit.inventory.ShapedRecipe shaped
+                            ? "有序 " + shaped.getShape().length + "x" + shaped.getShape()[0].length() : "无序";
+                        return e.getKey() + " [" + shape + "] -> " + r.getResult().getType().name() + " x" + r.getResult().getAmount();
+                    }).toList().toString());
+                }
                 default -> {
                     if (!(sender instanceof Player p)) return false;
                     switch (action) {
