@@ -4,12 +4,16 @@ import cn.craftismine.rules.Catalog;
 import com.destroystokyo.paper.event.inventory.PrepareResultEvent;
 import io.papermc.paper.event.player.PlayerStonecutterRecipeSelectEvent;
 import org.bukkit.block.Crafter;
+import org.bukkit.block.data.type.Campfire;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockCookEvent;
 import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.inventory.*;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.CraftingRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -86,9 +90,32 @@ final class RecipeIsolation implements Listener {
         if (isProtected(event.getStonecutterInventory().getInputItem())) event.setCancelled(true);
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void insertIntoCampfire(PlayerInteractEvent event) {
+        var block = event.getClickedBlock();
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && block != null
+                && block.getBlockData() instanceof Campfire && isProtected(event.getItem()))
+            event.setUseInteractedBlock(Event.Result.DENY);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void cook(BlockCookEvent event) {
-        if (isProtected(event.getSource())) event.setCancelled(true);
+        if (!isProtected(event.getSource())) return;
+        // A cancelled campfire completion leaves its slot occupied and retries every tick.
+        // Let items already in a campfire finish by dropping the original stack unchanged.
+        if (event.getBlock().getBlockData() instanceof Campfire)
+            event.setResult(event.getSource().clone());
+        else event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void furnaceFuel(FurnaceBurnEvent event) {
+        if (isProtected(event.getFuel())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void brewingFuel(BrewingStandFuelEvent event) {
+        if (isProtected(event.getFuel())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
