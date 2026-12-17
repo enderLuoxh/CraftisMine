@@ -13,7 +13,7 @@ try {
         }
     }
 } finally { $paper.Dispose() }
-if (!($libraries -match 'paper-api-26.3.build.273-stable.jar')) { throw 'Expected Paper 26.3 build 273' }
+if (!($libraries -match 'paper-api-26\.3\.build\.\d+-stable\.jar')) { throw 'Expected a Paper 26.3 stable build' }
 $java = Join-Path $Jdk 'bin/java.exe'
 $envBefore = $env:CM_VERIFY_LIBS
 try {

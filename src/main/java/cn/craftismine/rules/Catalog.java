@@ -11,7 +11,7 @@ public final class Catalog {
     public Map<String,Definition> validate(Collection<Definition> input, Predicate<String> material) {
         var all = new TreeMap<String,Definition>();
         var keys = new HashSet<String>();
-        var shapes = new HashSet<List<String>>();
+        var recipesByIngredients = new HashMap<List<String>,List<Recipe>>();
         var models = new HashMap<String,String>();
         var pairs = new HashMap<String,String>();
         for (var d : input) {
@@ -35,8 +35,13 @@ public final class Catalog {
         }
         for (var d : all.values()) d.recipe().ifPresent(r -> {
             require(r.key().matches("craftismine:[a-z0-9_./-]+") && keys.add(r.key())
-                && !r.ingredients().isEmpty() && r.ingredients().size()<=9
-                && shapes.add(r.ingredients().stream().sorted().toList()), d.id()+" duplicate/invalid recipe");
+                && validRecipe(r), d.id()+" duplicate/invalid recipe");
+            var sameIngredients = recipesByIngredients.computeIfAbsent(
+                r.ingredients().stream().sorted().toList(), ignored -> new ArrayList<>());
+            for (var other : sameIngredients) {
+                require(!overlaps(r,other), d.id()+" recipe "+r.key()+" conflicts with "+other.key());
+            }
+            sameIngredients.add(r);
             for (var i : r.ingredients()) {
                 var ref = all.get(i);
                 require(i.startsWith("minecraft:") ? i.matches("minecraft:[a-z0-9_]+")
@@ -54,6 +59,62 @@ public final class Catalog {
         var next = validate(input,material);
         install.accept(next);
         snapshot = next;
+    }
+
+    private static boolean validRecipe(Recipe r) {
+        if (r.count()<1 || r.count()>64 || r.ingredients().isEmpty() || r.ingredients().size()>9) return false;
+        if (r.shape()==null) return true;
+        var pattern = r.shape().pattern();
+        if (pattern.isEmpty() || pattern.size()>3) return false;
+        int width = pattern.get(0).length();
+        if (width<1 || width>3) return false;
+        var used = new HashSet<Character>();
+        var flat = new ArrayList<String>();
+        for (var row : pattern) {
+            if (row.length()!=width) return false;
+            for (int i=0;i<row.length();i++) {
+                char symbol = row.charAt(i);
+                if (symbol==' ') continue;
+                if (Character.isWhitespace(symbol)) return false;
+                var ref = r.shape().ingredients().get(symbol);
+                if (ref==null || ref.isBlank()) return false;
+                used.add(symbol);
+                flat.add(ref);
+            }
+        }
+        return used.equals(r.shape().ingredients().keySet()) && flat.equals(r.ingredients());
+    }
+
+    // Called only for validated recipes with the same ingredient multiset.
+    private static boolean overlaps(Recipe left, Recipe right) {
+        if (!left.shaped() || !right.shaped()) return true;
+        var a = ingredientGrid(left.shape());
+        var b = ingredientGrid(right.shape());
+        return a.equals(b) || a.equals(b.stream().map(List::reversed).toList());
+    }
+
+    // Ignore empty outer rows/columns; resolve symbols to item IDs before comparing.
+    private static List<List<String>> ingredientGrid(Shape shape) {
+        var pattern = shape.pattern();
+        int top = 0, bottom = pattern.size()-1;
+        while (pattern.get(top).chars().allMatch(c -> c==' ')) top++;
+        while (pattern.get(bottom).chars().allMatch(c -> c==' ')) bottom--;
+        int first = pattern.getFirst().length(), last = -1;
+        for (int row=top;row<=bottom;row++) {
+            for (int col=0;col<pattern.get(row).length();col++) {
+                if (pattern.get(row).charAt(col)==' ') continue;
+                first = Math.min(first,col);
+                last = Math.max(last,col);
+            }
+        }
+        var grid = new ArrayList<List<String>>();
+        for (int row=top;row<=bottom;row++) {
+            var cells = new ArrayList<String>();
+            for (int col=first;col<=last;col++)
+                cells.add(shape.ingredients().getOrDefault(pattern.get(row).charAt(col),""));
+            grid.add(cells);
+        }
+        return grid;
     }
 
     private static void require(boolean ok,String reason) {

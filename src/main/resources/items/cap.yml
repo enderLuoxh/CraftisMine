@@ -10,3 +10,14 @@ bedrock_id: craftismine:cap
 effects:
   - type: wear_cue
     threshold: 1
+recipe:
+  key: craftismine:cap_shaped
+  type: shaped
+  pattern:
+    - " A "
+    - "ABA"
+    - " A "
+  ingredients:
+    A: minecraft:leather
+    B: craftismine:token
+  count: 1
