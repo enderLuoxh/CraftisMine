@@ -19,6 +19,7 @@ import org.bukkit.inventory.CraftingRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.SmithingInventory;
+import org.bukkit.inventory.StonecutterInventory;
 
 /**
  * Keeps custom items inside CraftisMine's own runtime recipes.
@@ -53,7 +54,7 @@ final class RecipeIsolation implements Listener {
     }
 
     private boolean owned(org.bukkit.inventory.Recipe recipe) {
-        return recipe instanceof CraftingRecipe crafting && recipes.owns(crafting.getKey());
+        return recipe instanceof Keyed keyed && recipes.owns(keyed.getKey());
     }
 
     /** The menu sets recipeUsed before firing its prepare event; the input fallback is only for test doubles. */
@@ -88,6 +89,8 @@ final class RecipeIsolation implements Listener {
         var type = top.getType();
         if (type == InventoryType.CRAFTING || type == InventoryType.WORKBENCH) return;
         if (top instanceof SmithingInventory smithing && anyProtected(top) && ownedSmithing(smithing)) return;
+        if (top instanceof StonecutterInventory stonecutter && anyProtected(top)
+            && recipes.matchesStonecutting(stonecutter.getInputItem(), event.getResult())) return;
         if (anyProtected(top)) event.setResult(null);
     }
 
@@ -99,6 +102,7 @@ final class RecipeIsolation implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void stonecutter(PlayerStonecutterRecipeSelectEvent event) {
+        if (event.getStonecuttingRecipe() instanceof Keyed keyed && recipes.owns(keyed.getKey())) return;
         if (isProtected(event.getStonecutterInventory().getInputItem())) event.setCancelled(true);
     }
 

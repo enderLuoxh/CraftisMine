@@ -1,159 +1,276 @@
-# 配方表与组件隔离
+# 配方表与组件匹配（0.4）
 
-CraftisMine 的配方写在**自定义产物物品**的 YAML 里。物品启用时注册它声明的配方；省略 `recipe` 就不注册。旧版无序写法完全兼容。
+0.4 起，物品定义与配方分开存放：
 
-## 1. 引用与匹配规则
-
-- `minecraft:<material>`：Paper `Material` 枚举名的小写形式，指**没有任何额外组件**的原版物品，例如 `minecraft:sugar`、`minecraft:leather`。
-- `craftismine:<id>`：必须是在 `items/` 中存在的自定义物品，实际物品为 `Items.build` 产出的完整 `ItemStack`（PDC 身份、名称、`item_model` 全部在内）。
-
-所有材料都用 `RecipeChoice.exactChoice(...)` 注册。匹配比较的是**完整物品身份与数据组件**，不是底材、名称或模型：
-
-- 配方要 `craftismine:magic_sugar` 时，普通糖不匹配；带有额外耐久、附魔、改名或自定义数据的糖同样不匹配。
-- 配方要 `minecraft:paper` 时，任何带额外组件的纸（包括本插件或其他插件做的纸）都不匹配。
-- 配方只读取数量以外的数据；重复的列表项或图案位置表示需要多个同样的物品。
-
-## 2. 无序配方（`type` 缺省或 `type: shapeless`）
-
-```yaml
-recipe:
-  key: craftismine:paper_note_from_paper
-  type: shapeless
-  ingredients:
-    - minecraft:paper
-    - minecraft:paper
-    - minecraft:redstone
-  count: 1
+```text
+plugins/CraftisMine/
+├─ items/<相对路径>.yml
+└─ recipes/
+   ├─ crafting/
+   ├─ stonecutting/
+   ├─ furnace/
+   ├─ smithing/
+   └─ brewing/
 ```
 
-- `ingredients` 为 1–9 项精确材料引用；重复项表示数量。
-- `count` 可省略，默认 `1`，范围 1–64，且不能超过产物的最大堆叠数。
+- 物品 ID 为 `craftismine:<items 相对路径去掉扩展名>`。
+- 配方 ID 为 `craftismine:<recipes 相对路径去掉 .json>`，例如 `recipes/crafting/alice_halo.json` → `craftismine:crafting/alice_halo`。
+- 一个物品可以有多条配方。配方文件与物品文件除 ID 引用外没有归属关系。
+- 配方 JSON 采用原版字段结构，原料通过 `raw` 表统一声明后再用 `key` 引用。
+- 旧的 `items/*.yml` 内嵌 `recipe` 语法已移除，不迁移。
 
-旧版两字段写法省略 `type` 与 `count` 即可，含义相同。
-
-## 3. 有序配方（`type: shaped`）
-
-```yaml
-recipe:
-  key: craftismine:magic_candy_shaped
-  type: shaped
-  pattern:
-    - " S "
-    - "SRS"
-    - " S "
-  ingredients:
-    S: craftismine:magic_sugar
-    R: minecraft:redstone
-  count: 2
-```
-
-- `pattern` 是 1–3 行、每行 1–3 个字符的矩形；空格表示空位。
-- `ingredients` 把图案中的**单个非空格字符**映射到材料引用。图案中出现的字符必须有映射，映射中的字符也必须至少出现一次。
-- 同一字符可重复出现（需要多个同类材料）；图案可放在 3×3 合成格的任意有效位置（与原版有序配方一致）。
-- `count` 同上，默认 `1`，范围 1–64 且不超过产物最大堆叠数。
-- 一个物品最多声明一条配方；`key` 必须匹配 `craftismine:[a-z0-9_./-]+` 并在所有物品间唯一。
-
-## 4. 酿造台（`type: brewing`）
+## 1. 物品定义
 
 ```yaml
-recipe:
-  key: craftismine:lunar_splash_brew
-  type: brewing
-  input: craftismine:base_potion
-  ingredient: craftismine:arcane_dust
-  count: 1
+# items/arcane_sugar.yml
+material: minecraft:sugar
+components:
+  minecraft:custom_name: "魔糖"
 ```
 
-- `input` 是药水槽的精确物品，其底材必须是 `POTION`、`SPLASH_POTION` 或 `LINGERING_POTION`（可以是原版或自定义物品）。
-- `ingredient` 是原料槽的精确物品。
-- 产物可以是任意已启用物品，不要求仍是药水；`count` 默认 `1`，不能超过产物最大堆叠。
-- 每条酿造配方使用一对 `(input, ingredient)`，在所有酿造配方间必须唯一。
-- 只允许 `key`、`type`、`input`、`ingredient`、`count` 字段。
+可行字段：
 
-## 5. 锻造台（`type: smithing`）
-
-```yaml
-recipe:
-  key: craftismine:mika_halo_smith
-  type: smithing
-  template: craftismine:star_template
-  base: craftismine:starlight_blade_base
-  addition: craftismine:star_core
-  count: 1
-```
-
-- `template`、`base`、`addition` 分别对应锻造台的模板槽、基础槽、附加槽，均为精确材料。
-- 三个槽位同时匹配才会命中，三元组在所有锻造配方间必须唯一。
-- 使用 `SmithingTransformRecipe`，`copyDataComponents=false`：产物只带自己构造的组件，不复制基础物品的组件。
-- 只允许 `key`、`type`、`template`、`base`、`addition`、`count` 字段。
-
-## 6. 烹饪站点（熔炉 / 高炉 / 烟熏炉 / 营火）
-
-```yaml
-recipe:
-  key: craftismine:hasumi_halo_smelt
-  type: smelting
-  input: craftismine:raw_caramel
-  count: 1
-  experience: 0.35
-  time: 40
-```
-
-`type` 与站点对应关系：
-
-| `type` | 站点 | 默认时间 |
+| 字段 | 必填 | 说明 |
 |---|---|---|
-| `smelting` / `furnace` | 熔炉 | 200 tick |
-| `blasting` / `blast_furnace` | 高炉 | 200 tick |
-| `smoking` / `smoker` | 烟熏炉 | 200 tick |
-| `campfire` | 营火 | 600 tick |
+| `material` | 是 | `minecraft:` 物品 ID；组件码解码器解析为 ItemStack 的底材 |
+| `components` | 否 | 原版数据组件映射；支持所有组件，包含 `item_model`、`custom_name`、`custom_data`、`equippable`、`attribute_modifiers` 等；默认空 |
+| `enabled` | 否 | 默认 `true`；禁用定义保留语法检查，但不在活动快照中 |
+| `slot` | 否 | CraftisMine 效果槽位 `HEAD/CHEST/LEGS/FEET/HAND/OFF_HAND/NONE`；省略时按底材名推断护甲槽（`_HELMET`→`HEAD`、`_CHESTPLATE`→`CHEST`、`_LEGGINGS`→`LEGS`、`_BOOTS`→`FEET`），其它为 `NONE` |
+| `effects` | 否 | 默认 `[]`；最多一项：`wear_cue`（`threshold` 0–20，需护甲/非手槽）或 `hit_cue`（`threshold` 1–100，需 `slot: HAND`） |
 
-- `input` 是唯一的精确输入材料；`count` 默认 `1`，不超过产物最大堆叠。
-- `experience` 可省略，默认 `0.0`，范围 0–1000。
-- `time` 可省略，默认值见上表，范围 1–72000 tick。
-- 同一站点下相同 `input` 只能有一条烹饪配方；不同炉型之间可以各有一条（例如同一输入分别配置熔炉、高炉、烟熏炉、营火）。
-- 只允许 `key`、`type`、`input`、`count`、`experience`、`time` 字段。
+- `slot` 只用于 CraftisMine 的效果触发器；是否可佩戴、戴在哪个槽由 `minecraft:equippable` 组件决定。
+- 物品身份完全由 `material + components` 决定。启用定义中不允许两个定义拥有相同的 `material + components`。
+- 不再有 `revision`、`display`、`java_model`、`bedrock_id`、`schema`、`id` 字段，也不会自动向 `minecraft:custom_data` 注入隐藏 PDC。
+- `components` 使用服务端原版物品栈编解码器解析；非法组件会令 `check` / `reload` 失败。
 
-## 7. 校验与冲突
+## 2. `raw` 原料表
 
-`check`、`reload` 在替换运行中快照前统一校验；失败时保留原配置与原配方。
+每个配方顶层都有 `raw` 数组（至少有 1 项）：
 
-- 配方引用的自定义物品必须存在；启用中的配方要求其自定义原料与产物（产物总是自身）都已启用。禁用物品的配方仍参与语法、引用和冲突检查。
-- 禁止自引和重复 `key`。有序配方按实际材料和图案判重，忽略外围空格、符号命名和左右镜像；相同材料摆成不同图案可以注册。无序配方不能和任何使用相同材料及数量的配方同时注册，因为它不限制摆放方式。酿造按 `(input, ingredient)` 判重，锻造按 `(template, base, addition)` 判重，烹饪按 `(站点, input)` 判重。
-- 非合成台配方不能带 `pattern`，`shape` 必须为空；配方对象与 YAML 中未列出的多余字段会被拒绝。
-- 配方 `key` 不能与 Bukkit 中已有的其他配方（包括数据包/其他插件）冲突。
-- 管理员仍需自行检查与其他插件同形但不共享 `key` 的配方、跨插件间接循环及经济平衡。
-- 重载失败、原生注册失败时会清掉已加的半成品并尽力恢复旧配方；Bukkit 不提供跨插件事务，异常后请对照服务端日志和配置。
+```json
+"raw": [
+  { "key": "S", "id": "craftismine:arcane_sugar", "components": {} },
+  { "key": "R", "id": "minecraft:redstone" }
+]
+```
 
-## 8. 为什么原版配方不会“串用”
-
-Paper 26.3 的 `RecipeManager` 会从同类配方桶的末尾向前挑选匹配项。测试服上原版/数据包配方也会报告 `runtimeAddedRecipe=true`，因此不能只依赖注册时的优先顺序。`Recipes.ensurePriority()` 会在每次注册/重载后，以及运行期间每 100 tick，把本插件的配方持有者移动到对应 `RecipeType` 桶的末尾；反射失败时只警告一次并保持原顺序。因此：
-
-- 当合成格同时满足 CraftisMine 配方和某个原版/数据包配方时，CraftisMine 配方胜出。例：用 5 个 `craftismine:custom_leather` 摆出皮革帽图案，得到自定义帽而不是原版皮革帽；同样图案用普通皮革仍然得到原版皮革帽。
-- 合成格没有匹配任何 CraftisMine 配方、却匹配了原版配方且含本插件自定义物品时，`PrepareItemCraftEvent` 清空结果，`CraftItemEvent` 再次取消点击作为兜底。
-
-`RecipeIsolation` 还会在以下原版配方入口拦截含有 CraftisMine 物品的输入（清空/取消结果）：
-
-| 入口 | 处理 |
+| 字段 | 说明 |
 |---|---|
-| 工作台、玩家 2×2 合成 | 清空非 CraftisMine 配方的结果，并取消点击兜底 |
-| 合成器方块（Crafter） | 非 CraftisMine 配方取消 |
-| 铁砧、砂轮、锻造台、切石机、制图台、织布机 | 清空 `PrepareResultEvent` 结果（`PrepareAnvilEvent` 等共用同一事件处理器） |
-| 熔炉、高炉、烟熏炉 | `BlockCookEvent` 命中本插件对应站点配方时放行；未命中的受保护输入拦截，受保护的燃料也不会被消耗 |
-| 营火 | 受保护物品只有命中本插件营火配方时才允许放上营火；未命中的受保护输入保持原样，不占住格位 |
-| 酿造台 | 任意药水槽或原料槽含 CraftisMine 物品时，只有所有非空药水槽都用本插件酿造配方与当前原料精确匹配才放行；否则取消 `BrewEvent`，受保护的酿造燃料也不会被消耗 |
-| 锻造台 | 模板/基础/附加槽含受保护物品时，只有 `SmithingInventory.getRecipe()` 指向本插件锻造配方（或测试替身的兜底匹配）才放行；否则 `PrepareResultEvent` 清空结果、`SmithItemEvent` 取消 |
+| `key` | 单字符（非空白），配方内唯一；必须被后续字段实际引用 |
+| `id` | `minecraft:<物品 ID>` 或 `craftismine:<物品定义 ID>` |
+| `components` | 可选；组件匹配谓词（原版 `DataComponentPredicate` 的 JSON 写法），默认空 |
 
-保护范围按 CraftisMine PDC 标记判断：已识别物品、旧版本/已下架物品只要仍带 `craftismine:id` 或 `craftismine:revision` 也会被拦下。**不属于本插件 PDC 体系的第三方物品（例如 CraftEngine 物品）不在保护范围内**；它们也不会满足 CraftisMine 的自定义材料引用。
+匹配规则：
 
-未接管：堆肥、附魔、村民交易以及物品被当作方块/容器等非配方用途。原版配方书可能仍显示使用基础底材的原版配方；点击后即使把自定义物品放上合成格，结果也会被清空。
+- `minecraft:<id>` 不写 `components`：按该底材匹配任意物品（原版 ingredient 语义）。
+- `minecraft:<id>` 写 `components`：底材匹配，且组件谓词匹配。谓词使用原版数据组件谓词格式，例如：
+  ```json
+  "components": {
+    "minecraft:potion_contents": {
+      "effects": { "contains": [
+        { "minecraft:regeneration": {
+            "amplifier": { "min": 1, "max": 1 },
+            "duration": { "min": 200, "max": 200 } } }
+      ] }
+    }
+  }
+  ```
+- `craftismine:<id>`：先要求实际物品与物品定义的完整 `material + components` 相等（按原版 ItemStack 等值比较）；如果还写了 `components`，则再要求它匹配该组件谓词。
+- 谓词中写的组件必须存在并满足原版谓词语义；`custom_data` 使用原版 `CustomDataPredicate` 的匹配语义，不是手工比较几个键。
+- `raw` 的 `key` 在后面的引用中必须覆盖全部 raw 项；多一个未使用项或引用不存在的 key 都会报错。
 
-## 9. 热重载与排查
+## 3. 五种配方目录
 
-- `/craftismine check`：校验候选配置与冲突，不替换运行状态。
-- `/craftismine reload`：校验并替换物品与配方，清理旧配方并重新注册。
-- `/craftismine recipes`：列出当前已注册配方及其形态与产物。
-- `/craftismine list`：列出当前启用物品 ID。
-- 全部命令需要 `craftismine.admin`（默认 OP）；`give` 还额外需要显式授予的 `craftismine.demo`。
+所有配方顶层有 `type`。允许的可选原版字段 `group`、`category`、`show_notification` 会被接受并忽略；`_` 开头的字段（如 `_comment`、`_coupling_warning`）会被忽略。
 
-示例见 `src/main/resources/items/cap.yml`（有序、禁用）以及本文件中的糖/糖果示例。
+### 3.1 `crafting/`
+
+#### 有序：`minecraft:crafting_shaped`
+
+```json
+{
+  "type": "minecraft:crafting_shaped",
+  "raw": [
+    { "key": "S", "id": "craftismine:arcane_sugar" },
+    { "key": "R", "id": "minecraft:redstone" }
+  ],
+  "pattern": [" S ", "SRS", " S "],
+  "result": {
+    "id": "craftismine:alice_halo",
+    "count": 1,
+    "components": { "minecraft:enchantment_glint_override": true }
+  }
+}
+```
+
+- `pattern`：1–3 行、每行 1–3 个字符，所有行等宽；空格是空位。
+- 非空格字符必须是 `raw` 的 key；所有 raw key 必须出现。
+- `result` 为原版结果模板，见 §4。
+
+#### 无序：`minecraft:crafting_shapeless`
+
+```json
+{
+  "type": "minecraft:crafting_shapeless",
+  "raw": [
+    { "key": "S", "id": "craftismine:arcane_sugar" },
+    { "key": "P", "id": "minecraft:paper" }
+  ],
+  "ingredients": ["S", "P"],
+  "result": { "id": "craftismine:shiroko_halo" }
+}
+```
+
+- `ingredients` 为 1–9 个 raw key；重复 key 表示多个同类原料。
+- 不写 `count` 时结果为 1。
+
+### 3.2 `stonecutting/`
+
+`type` 只能是 `minecraft:stonecutting`。字段：`raw`、`ingredient`（单个 raw key）、`result`。示例：
+
+```json
+{
+  "type": "minecraft:stonecutting",
+  "raw": [ { "key": "I", "id": "craftismine:star_core" } ],
+  "ingredient": "I",
+  "result": { "id": "craftismine:hasumi_halo", "count": 1 }
+}
+```
+
+该目录对应的原版类型是 `minecraft:stonecutting`，不是 `shapeless`；不要把它放进 `crafting/`。
+
+### 3.3 `furnace/`
+
+支持四种原版烹饪 type：
+
+| `type` | 站点 | 默认 `cookingtime` |
+|---|---|---|
+| `minecraft:smelting` | 熔炉 | 200 |
+| `minecraft:blasting` | 高炉 | 200 |
+| `minecraft:smoking` | 烟熏炉 | 200 |
+| `minecraft:campfire_cooking` | 营火 | 600 |
+
+字段：`raw`、`ingredient`（单个 key）、`result`、可选 `experience`（0–1000，默认 0）、可选 `cookingtime`（整数，1–72000；默认见上表）。
+
+```json
+{
+  "type": "minecraft:smelting",
+  "raw": [ { "key": "I", "id": "craftismine:raw_caramel" } ],
+  "ingredient": "I",
+  "cookingtime": 40,
+  "experience": 0.35,
+  "result": { "id": "craftismine:hasumi_halo" }
+}
+```
+
+同一个输入可以分别有熔炉、高炉、烟熏炉、营火配方，也可以因为新增多配方而拥有多条同站点配方（按注册顺序后加入者优先）。
+
+### 3.4 `smithing/`
+
+`type` 只能是 `minecraft:smithing_transform`。字段：`raw`、`template`、`base`、`addition`（三个不同的 raw key）、`result`。
+
+```json
+{
+  "type": "minecraft:smithing_transform",
+  "raw": [
+    { "key": "T", "id": "craftismine:star_template" },
+    { "key": "B", "id": "craftismine:starlight_blade_base" },
+    { "key": "A", "id": "craftismine:star_core" }
+  ],
+  "template": "T",
+  "base": "B",
+  "addition": "A",
+  "result": {
+    "id": "craftismine:mika_halo",
+    "components": { "minecraft:unbreakable": {} }
+  }
+}
+```
+
+原版行为：`copyDataComponents=true` —— 先复制 `base` 的组件，再应用 `result` 的组件补丁。示例中 base 的 `enchantment_glint_override` 会被复制，若 base 的名称等未在 result 的组件模板中覆盖则也会保留。
+
+### 3.5 `brewing/`
+
+`type` 只能是 `minecraft:brewing`。字段：`raw`、`input`、`reagent`（两个不同的 raw key）、`output`（不是 `result`）。
+
+```json
+{
+  "type": "minecraft:brewing",
+  "raw": [
+    { "key": "I", "id": "minecraft:potion", "components": {
+      "minecraft:potion_contents": {
+        "effects": { "contains": [
+          { "minecraft:regeneration": {
+              "amplifier": { "min": 1, "max": 1 },
+              "duration": { "min": 200, "max": 200 } } }
+        ] }
+      }
+    } },
+    { "key": "R", "id": "minecraft:nether_star" }
+  ],
+  "input": "I",
+  "reagent": "R",
+  "output": {
+    "id": "minecraft:potion",
+    "components": {
+      "minecraft:potion_contents": { "custom_effects": [
+        { "id": "minecraft:regeneration", "amplifier": 2, "duration": 400 }
+      ] },
+      "minecraft:custom_name": "附魔金苹果药水"
+    }
+  }
+}
+```
+
+- `input` 在 26.3 对应原版 `PotionIngredient`，组件谓词（如 `potion_contents.effects.contains`）通过 `raw[].components` 表达。
+- `output.components` **直接定义产物的最终组件**；不会从 input 或 reagent 复制组件。`output.id` 为 `craftismine:<id>` 时先以该定义的组件为底再叠加 output 补丁。
+- `count` 可写在 `output` 中（默认 1），不可超过产物最大堆叠。
+
+## 4. `result` / `output` 结构
+
+`crafting`、`stonecutting`、`furnace`、`smithing` 使用 `result`；`brewing` 使用 `output`。二者结构相同：
+
+```json
+{
+  "id": "craftismine:alice_halo",
+  "count": 1,
+  "components": { "minecraft:enchantment_glint_override": true }
+}
+```
+
+- `id` 必填；`count` 默认 1、范围 1–64 且不能超过产物最大堆叠；`components` 默认空。
+- `id` 为 `minecraft:<物品>`：原版物品为底材，`components` 作为组件补丁。
+- `id` 为 `craftismine:<物品定义>`：先取该物品定义的完整组件作为底，再应用这里写的 `components`（同名组件覆盖）。
+- 结果用服务端原版物品栈 codec 解析，因此允许任意原版数据组件，包括 `item_model`、`custom_name`、`custom_data`、`equippable`、`unbreakable`、`potion_contents`、`attribute_modifiers` 等。
+- 物品栈的结果组件是**补丁**；不要把它和 `raw[].components` 的匹配谓词混淆。
+
+## 5. 不支持的配方类型
+
+以下原版类型不在支持范围内，遇到会报 `unsupported recipe type`，也不做近似回退：
+
+- `minecraft:crafting_transmute`
+- `minecraft:crafting_dye`
+- `minecraft:crafting_imbue`
+- `minecraft:crafting_decorated_pot`
+- `minecraft:crafting_special_*`
+- `minecraft:smithing_trim`
+- 其他未列出的特殊类型。
+
+## 6. 校验与错误
+
+- `items/` 文件扩展名 `.yml`/`.yaml`，`recipes/` 文件扩展名 `.json`。
+- 配方必须在 `crafting/`、`stonecutting/`、`furnace/`、`smithing/`、`brewing/` 五个目录之一；`type` 必须与该目录匹配。
+- 每个 `raw.key` 恰好使用一次（按声明数量），缺少 raw、多余 raw、重复 key 都会报错。
+- 出现的 JSON/YAML 未知字段（除 `_` 注释和允许的原版 `group`/`category`/`show_notification`）会被拒绝。
+- 启动/`reload` 时先完整解析并校验物品、配方、组件 codec 与引用，再替换运行中快照；失败保留旧表。
+- 不再做 0.3 的旧配方冲突（同材料/图案、酿造对、烹饪输入等）检查；多个配方可以共享相同原料或输入，按注册顺序决定匹配优先级。配方 key 仍需唯一（由文件路径保证）。
+- 配方注册时仍会检查是否与其他插件/数据包已有的 recipe key 冲突。
+
+## 7. 运行时优先级与隔离
+
+- `Recipes.ensurePriority()` 在注册/重载后及每 100 tick 将本插件配方持有者移到各 `RecipeType` 桶末尾（`CRAFTING`、`SMELTING`、`BLASTING`、`SMOKING`、`CAMPFIRE_COOKING`、`SMITHING`、`BREWING`、`STONECUTTING`）。
+- 原料使用 `RecipeChoice.predicateChoice`（组合组件谓词）或 `exactChoice`（`craftismine:` 定义无额外谓词时）；谓词由原版 Ingredient stack predicate 调用。
+- `RecipeIsolation` 以“完整 `material + components` 等于某个启用定义”判断受保护物品：
+  - 本插件配方命中时放行：合成台/2×2、合成器、酿造台、锻造台、切石机、熔炉/高炉/烟熏炉/营火。
+  - 非本插件配方且含受保护物品时：清空/取消工作台与 2×2、合成器、铁砧、砂轮、切石机、制图台、织布机、酿造台和烹饪站点的结果；受保护的燃料不会被消耗；营火完成时会原样退回受保护输入。
+- 因为不再有隐藏 PDC，一个自制物品如果被配方加上额外组件后不再与任何物品定义完全相等，它就不会被 `identify` 识别为受保护物品；请为它定义明确的完整组件集合。

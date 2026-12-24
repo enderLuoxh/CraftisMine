@@ -1,5 +1,18 @@
 # CraftisMine 验证记录
 
+## 0.4 验证记录
+
+日期：2026-12-24。环境：Windows 11、JDK 25、Gradle 9.5.1 wrapper、Paper 26.3 build 273 测试服（CraftEngine 26.11、Geyser 2.12.1、floodgate 2.2.5）。
+
+- `gradlew.bat build --console=plain`：成功；离线回归重写为 0.4 的配置/配方解析与校验断言，源码边界检查通过。
+- `verify.ps1`：使用 Paper 26.3 服务端依赖在内存编译并运行 0.4 `Regression` 通过。
+- 结构：`items/` 与 `recipes/{crafting,stonecutting,furnace,smithing,brewing}` 完全分离；测试服写入 17 个物品定义和 11 条配方，覆盖 2 个合成台、1 个切石机、4 个烹饪站点、1 个锻造台和 3 个酿造台配方；同一个输出可以有多个配方。
+- 物品：`definition.material + components` 通过原版 ItemStack codec 构建；示例物品使用 `minecraft:item_model`、`minecraft:custom_name`、`minecraft:equippable`、`minecraft:enchantment_glint_override`、`minecraft:potion_contents` 等组件，未写入旧 PDC/revision。`api.identify` 对定义物品返回对应定义，普通底材不识别。
+- 配方：`raw[].components` 使用原版 `DataComponentPredicate` codec；包含 `potion_contents.effects.contains` 的酿酒输入谓词成功匹配带自定义效果的药水，普通药水不匹配；`minecraft:` 原料与 `craftismine:` 定义引用均按约定匹配。
+- 输出组件：`result.components` 的 `enchantment_glint_override`、`unbreakable` 在合成、锻造结果中可见；酿造 `output.components` 的 glint 直接出现在产物；锻造 `copyDataComponents=true` 验证了 base 的 glint 被复制、result 的 `unbreakable` 叠加并保留定义的 `custom_name`。
+- NMS 配方选择：熔炉/高炉/烟熏炉/营火、切石机、酿造台、锻造台均选中 `craftismine:...` 配方（`ensurePriority` 包含 `STONECUTTING`）；合成台有序/无序查询同样选中新配方。
+- 0.4 的旧 YAML 内嵌 recipe 写法按新配置解析器会被拒绝，确认不做静默迁移。
+
 ## 0.3 验证记录
 
 日期：2026-12-24。环境：Windows 11、JDK 25、Paper 26.3 测试服（CraftEngine 26.11、Geyser 2.12.1、floodgate 2.2.5 同时安装）。

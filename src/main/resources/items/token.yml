@@ -1,10 +1,5 @@
-schema: 1
-id: craftismine:token
-revision: 1
+material: minecraft:paper
 enabled: false
-material: PAPER
-display: 测试纸片
-slot: NONE
-java_model: minecraft:paper
-bedrock_id: craftismine:token
+components:
+  minecraft:custom_name: 测试纸片
 effects: []

@@ -1,23 +1,7 @@
-schema: 1
-id: craftismine:cap
-revision: 1
+material: minecraft:leather_helmet
 enabled: false
-material: LEATHER_HELMET
-display: 测试帽
-slot: HEAD
-java_model: minecraft:leather_helmet
-bedrock_id: craftismine:cap
+components:
+  minecraft:custom_name: 测试帽
 effects:
   - type: wear_cue
     threshold: 1
-recipe:
-  key: craftismine:cap_shaped
-  type: shaped
-  pattern:
-    - " A "
-    - "ABA"
-    - " A "
-  ingredients:
-    A: minecraft:leather
-    B: craftismine:token
-  count: 1

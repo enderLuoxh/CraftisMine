@@ -34,6 +34,7 @@ public final class Main extends JavaPlugin implements Listener {
     @Override public void onEnable() {
         if (!getDataFolder().toPath().resolve("items").toFile().exists())
             for (String file : List.of("cap","hand","token")) saveResource("items/"+file+".yml",false);
+        getDataFolder().toPath().resolve("recipes").toFile().mkdirs();
         api = new Endpoint(catalog,getServer().getServicesManager(),this::invalidate);
         try { load(false); }
         catch (Exception ex) { getLogger().severe("Empty registry. "+ex.getMessage()); }
@@ -58,9 +59,13 @@ public final class Main extends JavaPlugin implements Listener {
     }
 
     private void load(boolean dry) throws Exception {
-        var items = Config.read(getDataFolder().toPath().resolve("items"));
-        if (dry) recipes.prepare(catalog.validate(items,Items::material));
-        else catalog.reload(items,Items::material,recipes::install);
+        var definitions = Config.readItems(getDataFolder().toPath().resolve("items"));
+        var recipeSpecs = Config.readRecipes(getDataFolder().toPath().resolve("recipes"));
+        var active = catalog.validate(definitions,Items::material);
+        var prepared = recipes.prepare(active,recipeSpecs);
+        if (dry) return;
+        recipes.install(prepared);
+        catalog.install(active);
     }
 
     private void reset() {
@@ -93,11 +98,11 @@ public final class Main extends JavaPlugin implements Listener {
             for (var effect : d.effects()) if (effect instanceof WearCue cue) {
                 var item = bySlot.computeIfAbsent(d.slot(), slot ->
                     api.identify(p.getInventory().getItem(EquipmentSlot.valueOf(slot.name()))))
-                    .filter(i -> i.origin()==Origin.PDC && i.id().equals(d.id()));
+                    .filter(i -> i.id().equals(d.id()));
                 if (item.isEmpty()) continue;
                 worn.add(d.id());
                 session.wear(id,item.get(),cue,p.getFoodLevel(),ignored -> {
-                    var bar = BossBar.bossBar(Component.text(d.display()),1,BossBar.Color.BLUE,BossBar.Overlay.PROGRESS);
+                    var bar = BossBar.bossBar(Items.displayName(d),1,BossBar.Color.BLUE,BossBar.Overlay.PROGRESS);
                     p.showBossBar(bar);
                     return () -> p.hideBossBar(bar);
                 });
@@ -111,7 +116,7 @@ public final class Main extends JavaPlugin implements Listener {
         if (!(e.getDamager() instanceof Player p) || e.isCancelled() || !seen.first(e)
                 || catalog.current().isEmpty()) return;
         var identity = api.identify(p.getInventory().getItemInMainHand());
-        if (identity.isEmpty() || identity.get().origin()!=Origin.PDC) return;
+        if (identity.isEmpty()) return;
         var d = catalog.current().get(identity.get().id());
         if (d.slot()!=Slot.HAND || !api.policy(p,Trigger.HIT).allowed()) return;
         UUID id = p.getUniqueId(), world = p.getWorld().getUID();
@@ -122,7 +127,7 @@ public final class Main extends JavaPlugin implements Listener {
             for (var effect : d.effects()) if (effect instanceof HitCue cue)
                 session.hit(id,identity.get(),cue,e.getFinalDamage(),e.isCancelled(),
                     ignored -> {
-                        p.sendActionBar(Component.text(d.display()+" · 命中"));
+                        p.sendActionBar(Items.displayName(d).append(Component.text(" · 命中")));
                         return () -> {};
                     });
         });
@@ -180,6 +185,7 @@ public final class Main extends JavaPlugin implements Listener {
                             case org.bukkit.inventory.ShapelessRecipe ignored -> "无序";
                             case org.bukkit.inventory.BrewingRecipe ignored -> "酿造台";
                             case org.bukkit.inventory.SmithingTransformRecipe ignored -> "锻造台";
+                            case org.bukkit.inventory.StonecuttingRecipe ignored -> "切石机";
                             case org.bukkit.inventory.FurnaceRecipe cooking -> "熔炉 " + cooking.getCookingTime() + "t";
                             case org.bukkit.inventory.BlastingRecipe cooking -> "高炉 " + cooking.getCookingTime() + "t";
                             case org.bukkit.inventory.SmokingRecipe cooking -> "烟熏炉 " + cooking.getCookingTime() + "t";
