@@ -196,6 +196,53 @@ public final class Regression {
         } finally { deleteTree(dir); }
         System.out.println("PASS recipe validation: folder/type mismatch, unsupported types, raw references, brewing output, numeric ranges");
 
+        // Drop rules: probability, count, optional player-kill constraint and item references.
+        var dropDir = Files.createTempDirectory("craftismine-drops");
+        try {
+            write(dropDir, "zombie.yml", """
+                entity: minecraft:zombie
+                drops:
+                  - id: craftismine:token
+                    chance: 0.25
+                    count: 2
+                  - id: craftismine:cap
+                    only_player_kill: true
+                """);
+            var rules = Config.readDrops(dropDir);
+            assert rules.size()==1 && rules.getFirst().entity().equals("minecraft:zombie");
+            var drops = rules.getFirst().drops();
+            assert drops.size()==2 && drops.get(0).chance()==0.25 && drops.get(0).count()==2
+                && !drops.get(0).onlyPlayerKill() && drops.get(1).chance()==1.0
+                && drops.get(1).count()==1 && drops.get(1).onlyPlayerKill();
+            Drops.validate(book, rules);
+            for (var bad : List.of(
+                    "entity: bad\ndrops:\n  - id: craftismine:token\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: minecraft:paper\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    chance: 1.1\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    count: 0\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    count: 65\n",
+                    "entity: minecraft:zombie\ndrops: []\n")) {
+                var bd = Files.createTempDirectory("craftismine-bad-drops");
+                try {
+                    Files.writeString(bd.resolve("bad.yml"), bad);
+                    rejected(() -> {
+                        try { Drops.validate(book, Config.readDrops(bd)); }
+                        catch (java.io.IOException e) { throw new IllegalStateException(e); }
+                    });
+                } finally { deleteTree(bd); }
+            }
+            var bd = Files.createTempDirectory("craftismine-unknown-drop");
+            try {
+                Files.writeString(bd.resolve("bad.yml"),
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:missing\n");
+                rejected(() -> {
+                    try { Drops.validate(book, Config.readDrops(bd)); }
+                    catch (java.io.IOException e) { throw new IllegalStateException(e); }
+                });
+            } finally { deleteTree(bd); }
+        } finally { deleteTree(dropDir); }
+        System.out.println("PASS drop rules: chance/count bounds, refs, player-kill flag, unknown item rejection");
+
         // Old YAML shape must not be silently accepted.
         var old = Files.createTempDirectory("craftismine-old-yaml");
         try {

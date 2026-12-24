@@ -1,8 +1,9 @@
-# CraftisMine 0.4
+# CraftisMine 0.5
 
 大黑狗 Paper 26.3 自定义物品与配方框架。插件名 CraftisMine，Gradle 的 jar 任务固定输出 `build/libs/CraftisMine.jar`。
 
 0.4 把物品定义和配方拆开：`items/` 用 `material` + `components` 描述物品，`recipes/` 用原版风格的 JSON 描述合成、切石、烧炼、锻造和酿造配方。此版本已在 Paper 26.3 测试服与 Geyser 基岩端联调，尚未在正式服部署。
+0.5 新增 `drops/` 怪物掉落配置：可按生物、概率、数量与是否仅玩家击杀配置掉落，掉落物直接按物品定义生成。
 
 ## 配置目录
 
@@ -10,12 +11,14 @@
 plugins/CraftisMine/
 ├─ items/
 │  └─ <物品>.yml
-└─ recipes/
-   ├─ crafting/       # minecraft:crafting_shaped / crafting_shapeless
-   ├─ stonecutting/   # minecraft:stonecutting
-   ├─ furnace/        # minecraft:smelting / blasting / smoking / campfire_cooking
-   ├─ smithing/       # minecraft:smithing_transform
-   └─ brewing/        # minecraft:brewing
+├─ recipes/
+│  ├─ crafting/       # minecraft:crafting_shaped / crafting_shapeless
+│  ├─ stonecutting/   # minecraft:stonecutting
+│  ├─ furnace/        # minecraft:smelting / blasting / smoking / campfire_cooking
+│  ├─ smithing/       # minecraft:smithing_transform
+│  └─ brewing/        # minecraft:brewing
+└─ drops/
+   └─ <生物>.yml      # entity + drops（概率/数量/仅玩家击杀）
 ```
 
 - 物品 ID 由 `items/` 下的相对路径生成：`items/alice_halo.yml` → `craftismine:alice_halo`。
@@ -23,6 +26,17 @@ plugins/CraftisMine/
 - 旧版“物品 YAML 内嵌 recipe”的写法不迁移，也不再接受。
 - 一个产物可以有多条配方；配方位于哪个目录，其 `type` 必须属于该目录允许的类型。
 - 加载/重载前会完整校验；失败时保留旧配置和旧配方。
+- 怪物掉落见 [怪物掉落](docs/Drops.md)：
+
+```yaml
+# drops/zombie.yml
+entity: minecraft:zombie
+drops:
+  - id: craftismine:alice_halo
+    chance: 0.5
+    count: 1
+    only_player_kill: true
+```
 
 ## 物品定义
 

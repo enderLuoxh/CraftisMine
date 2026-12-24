@@ -20,6 +20,7 @@ import java.util.*;
 public final class Main extends JavaPlugin implements Listener {
     private final Catalog catalog = new Catalog();
     private final Recipes recipes = new Recipes();
+    private final Drops drops = new Drops(catalog);
     private final Session session = new Session(this::livePolicy);
 
     private Decision livePolicy(UUID id, Trigger trigger) {
@@ -35,11 +36,13 @@ public final class Main extends JavaPlugin implements Listener {
         if (!getDataFolder().toPath().resolve("items").toFile().exists())
             for (String file : List.of("cap","hand","token")) saveResource("items/"+file+".yml",false);
         getDataFolder().toPath().resolve("recipes").toFile().mkdirs();
+        getDataFolder().toPath().resolve("drops").toFile().mkdirs();
         api = new Endpoint(catalog,getServer().getServicesManager(),this::invalidate);
         try { load(false); }
         catch (Exception ex) { getLogger().severe("Empty registry. "+ex.getMessage()); }
         getServer().getPluginManager().registerEvents(this,this);
         getServer().getPluginManager().registerEvents(new RecipeIsolation(catalog,recipes),this);
+        getServer().getPluginManager().registerEvents(drops,this);
         api.start(getServer().getServicesManager(),this);
         // Other plugins/datapack reloads may append recipes after ours; keep our matches last.
         getServer().getScheduler().runTaskTimer(this,recipes::ensurePriority,1L,100L);
@@ -61,11 +64,14 @@ public final class Main extends JavaPlugin implements Listener {
     private void load(boolean dry) throws Exception {
         var definitions = Config.readItems(getDataFolder().toPath().resolve("items"));
         var recipeSpecs = Config.readRecipes(getDataFolder().toPath().resolve("recipes"));
+        var dropRules = Config.readDrops(getDataFolder().toPath().resolve("drops"));
         var active = catalog.validate(definitions,Items::material);
         var prepared = recipes.prepare(active,recipeSpecs);
+        Drops.validate(active,dropRules);
         if (dry) return;
         recipes.install(prepared);
         catalog.install(active);
+        drops.install(dropRules);
     }
 
     private void reset() {

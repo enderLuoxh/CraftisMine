@@ -54,6 +54,48 @@ final class Config {
         return result;
     }
 
+    static List<Drops.Rule> readDrops(Path root) throws IOException {
+        if (!Files.exists(root)) return List.of();
+        var result = new ArrayList<Drops.Rule>();
+        try (var paths = Files.walk(root)) {
+            for (var path : paths.filter(Files::isRegularFile).sorted().toList()) {
+                var relative = root.relativize(path).toString().replace('\\','/');
+                if (!relative.endsWith(".yml") && !relative.endsWith(".yaml")) continue;
+                try {
+                    result.add(parseDropRule(load(path)));
+                } catch (RuntimeException ex) {
+                    throw new IllegalArgumentException(relative+" "+ex.getMessage(), ex);
+                }
+            }
+        }
+        return result;
+    }
+
+    private static Drops.Rule parseDropRule(Object value) {
+        var m = object(value, "drop rule");
+        fields(m, "entity", "drops");
+        var entity = string(m, "entity");
+        require(entity.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"), "bad entity id "+entity);
+        if (!(m.get("drops") instanceof List<?> list) || list.isEmpty())
+            throw new IllegalArgumentException("drops must be a non-empty list");
+        var drops = new ArrayList<Drops.DropSpec>();
+        for (var o : list) {
+            var e = object(o, "drop");
+            fields(e, "id", "chance", "count", "only_player_kill");
+            var id = string(e, "id");
+            require(id.matches("craftismine:[a-z0-9_./-]+"), "drop id must be a craftismine item: "+id);
+            double chance = e.containsKey("chance") ? decimal(e.get("chance"), "chance") : 1.0;
+            if (!Double.isFinite(chance) || chance < 0.0 || chance > 1.0)
+                throw new IllegalArgumentException("drop chance must be between 0 and 1");
+            int count = e.containsKey("count") ? positiveInt(e.get("count"), "count") : 1;
+            if (count < 1 || count > 64)
+                throw new IllegalArgumentException("drop count must be 1..64");
+            boolean onlyPlayerKill = e.containsKey("only_player_kill") && bool(e, "only_player_kill");
+            drops.add(new Drops.DropSpec(id, chance, count, onlyPlayerKill));
+        }
+        return new Drops.Rule(entity, drops);
+    }
+
     private static Object load(Path path) throws IOException {
         try (var in = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             var opts = new LoaderOptions();

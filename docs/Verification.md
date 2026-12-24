@@ -1,5 +1,16 @@
 # CraftisMine 验证记录
 
+## 0.5 验证记录
+
+日期：2026-12-24。环境：Windows 11、JDK 25、Gradle 9.5.1 wrapper、Paper 26.3 build 273 测试服。
+
+- `gradlew.bat build --console=plain`：成功；`Regression` 新增 `drops` 配置断言：`chance` 0–1、`count` 1–64 范围、`only_player_kill` 默认 false、未知/禁用物品引用、非法 entity、空 drops 列表都会被拒绝。
+- `verify.ps1`：使用 Paper 26.3 依赖在内存编译并运行 0.5 回归通过。
+- 测试服 `drops/zombie.yml` 加载成功：`minecraft:zombie` 的 `craftismine:alice_halo`（chance 0.5，仅玩家击杀）与 `craftismine:arcane_sugar`（chance 0.25，count 2）。
+- 服务端探针构造并派发 60 次 `EntityDeathEvent`（无玩家 killer）：`only_player_kill=true` 的 `alice_halo` 不产生掉落；默认仅按概率的 `arcane_sugar` 成功进入 `event.getDrops()`，掉落物经 `api.identify` 仍识别为对应定义；确认事件监听已注册且未取消事件时正常追加。
+- 掉落物由 `api.create(id)`/`Items.build(definition)` 生成，完整保留物品定义的全部 `components`。
+- 概率为每条掉落每次死亡独立投掷；当前未叠加抢夺/掉落倍率，`only_player_kill` 需要真实玩家击杀（探针验证的是非玩家击杀方向）。
+
 ## 0.4 验证记录
 
 日期：2026-12-24。环境：Windows 11、JDK 25、Gradle 9.5.1 wrapper、Paper 26.3 build 273 测试服（CraftEngine 26.11、Geyser 2.12.1、floodgate 2.2.5）。
