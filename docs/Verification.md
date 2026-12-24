@@ -1,4 +1,17 @@
-# 0.2 验证记录
+# CraftisMine 验证记录
+
+## 0.3 验证记录
+
+日期：2026-12-24。环境：Windows 11、JDK 25、Paper 26.3 测试服（CraftEngine 26.11、Geyser 2.12.1、floodgate 2.2.5 同时安装）。
+
+- `gradlew.bat clean build --console=plain`：成功；`Regression` 的源码边界检查与全部离线断言通过。
+- `verify.ps1`：使用 Paper 26.3 服务端依赖在内存编译 38 个类并运行回归通过（构建版本 273）。
+- 真实 Paper 测试服配置（仅测试服 `plugins/CraftisMine/items/`，不随插件提交）覆盖合成台有序/无序、酿造台、锻造台、熔炉、高炉、烟熏炉、营火配方，`check` 与 `reload` 均通过。
+- 运行时验证：酿造/锻造/三种炉与营火的 NMS 配方查询在 `ensurePriority()` 之后均优先命中本插件配方；`BlockCookEvent`、`BrewEvent`、`PrepareSmithingEvent`、`SmithItemEvent` 的放行/拦截断言通过；熔炉、高炉、烟熏炉与酿造台的真实方块正反例通过（含精确材料与受保护产物反例）。
+- 基岩端：通过 CraftEngine 同名代理物品提供 `equippable`（`head`、无 `asset_id`）和 `archive_halo_re` 三维头部模型，Geyser 注册了对应的 9 个自定义物品与 `_view_head` attachable；Java 端由 CraftisMine 物品自己的 PDC 与 equippable 组件提供穿戴。用户在 Java 与基岩客户端确认配方合成与头盔显示正常。
+- 材质与测试用物品/配方、CraftEngine 配置均为测试服数据，没有硬编码进插件，也不包含在本次提交中。
+
+## 0.2 验证记录
 
 日期：2026-12-17。环境：Windows 11、JDK 25.0.1（Zulu）、Gradle 9.5.1 wrapper、Paper 26.3 build 277（stable）。
 

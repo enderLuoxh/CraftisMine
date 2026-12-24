@@ -3,6 +3,8 @@ package cn.craftismine.paper;
 import cn.craftismine.api.CraftisMine.*;
 import cn.craftismine.rules.Recognition;
 import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.Equippable;
 import net.kyori.adventure.text.Component;
 import org.bukkit.*;
 import org.bukkit.inventory.*;
@@ -22,6 +24,15 @@ final class Items {
             data.set(ID,PersistentDataType.STRING,d.id());
             data.set(REV,PersistentDataType.INTEGER,d.revision());
         });
+        // Armor pieces with a custom (non-vanilla) item model use the item_model display
+        // context in the worn slot. A vanilla equipment asset_id would take precedence and
+        // hide it, so rebuild the equippable component without an asset_id.
+        if (Set.of(Slot.HEAD,Slot.CHEST,Slot.LEGS,Slot.FEET).contains(d.slot())
+            && !d.javaModel().startsWith("minecraft:")) {
+            var slot = EquipmentSlot.valueOf(d.slot().name());
+            stack.setData(DataComponentTypes.EQUIPPABLE, Equippable.equippable(slot)
+                .equipOnInteract(true).dispensable(true).swappable(true).damageOnHurt(true).build());
+        }
         return stack;
     }
 

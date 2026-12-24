@@ -95,6 +95,7 @@ public final class Regression {
         rejected(() -> catalog.validate(List.of(plain,withRecipe(handDef,
             new Recipe("craftismine:unordered",List.of("minecraft:paper","minecraft:leather")),true)),m -> true));
         System.out.println("PASS shaped recipes / counts / distinct layouts / mirrored and shapeless overlap");
+        stationRecipes(catalog);
         var valid = change(cap,new WearCue(1),null);
         catalog.reload(List.of(valid),m -> true,x -> {});
         var old = catalog.current();
@@ -176,6 +177,154 @@ public final class Regression {
         assert !gate.check(P,W,Trigger.HIT).allowed();
         services(catalog);
         System.out.println("PASS event dedup / mid-query unload / command permissions / simulated service discovery, unregister, stale API");
+    }
+
+    private static Definition stationDef(String id, String material, String javaModel, Recipe recipe) {
+        String full = "craftismine:"+id;
+        return new Definition(full,1,true,material,"测试"+id,Slot.NONE,javaModel,full,
+            Optional.ofNullable(recipe),List.of());
+    }
+
+    private static void stationRecipes(Catalog catalog) throws Exception {
+        var brewBase = stationDef("brew_base","POTION","minecraft:potion",null);
+        var brewOut = stationDef("brew_out","SPLASH_POTION","minecraft:splash_potion",
+            Recipe.brewing("craftismine:brew_out_recipe","craftismine:brew_base","minecraft:glowstone_dust",1));
+        var brewChain = stationDef("brew_chain","LINGERING_POTION","minecraft:lingering_potion",
+            Recipe.brewing("craftismine:brew_chain_recipe","craftismine:brew_out","minecraft:dragon_breath",1));
+        var smithTemplate = stationDef("smith_template","NETHERITE_UPGRADE_SMITHING_TEMPLATE",
+            "minecraft:netherite_upgrade_smithing_template",null);
+        var smithBase = stationDef("smith_base","DIAMOND_SWORD","minecraft:diamond_sword",null);
+        var smithAdd = stationDef("smith_add","DIAMOND","minecraft:diamond",null);
+        var smithOut = stationDef("smith_out","NETHERITE_SWORD","minecraft:netherite_sword",
+            Recipe.smithing("craftismine:smith_out_recipe",
+                "craftismine:smith_template","craftismine:smith_base","craftismine:smith_add",1));
+        var cookIn = stationDef("cook_in","BEEF","minecraft:beef",null);
+        var cookFurnace = stationDef("cook_furnace","COOKED_BEEF","minecraft:cooked_beef",
+            Recipe.cooking("craftismine:cook_furnace_recipe",CookingStation.FURNACE,"craftismine:cook_in",1,0.35f,40));
+        var cookBlast = stationDef("cook_blast","COOKED_PORKCHOP","minecraft:cooked_porkchop",
+            Recipe.cooking("craftismine:cook_blast_recipe",CookingStation.BLAST_FURNACE,"craftismine:cook_in",1,0.35f,20));
+        var cookSmoke = stationDef("cook_smoke","COOKED_CHICKEN","minecraft:cooked_chicken",
+            Recipe.cooking("craftismine:cook_smoke_recipe",CookingStation.SMOKER,"craftismine:cook_in",1,0.35f,20));
+        var cookCamp = stationDef("cook_camp","COOKED_MUTTON","minecraft:cooked_mutton",
+            Recipe.cooking("craftismine:cook_camp_recipe",CookingStation.CAMPFIRE,"craftismine:cook_in",1,0.25f,100));
+        var valid = List.of(brewBase,brewOut,brewChain,smithTemplate,smithBase,smithAdd,smithOut,
+            cookIn,cookFurnace,cookBlast,cookSmoke,cookCamp);
+        var recipes = catalog.validate(valid,m -> true);
+        assert recipes.size()==valid.size();
+        assert recipes.get("craftismine:brew_out").recipe().orElseThrow().mechanism() instanceof Brewing;
+        assert recipes.get("craftismine:smith_out").recipe().orElseThrow().mechanism() instanceof Smithing;
+        assert recipes.get("craftismine:cook_camp").recipe().orElseThrow().mechanism()
+            instanceof Cooking cooking && cooking.station()==CookingStation.CAMPFIRE;
+
+        var brewDup = stationDef("brew_dup","LINGERING_POTION","minecraft:lingering_potion_dup",
+            Recipe.brewing("craftismine:brew_dup_recipe","craftismine:brew_base","minecraft:glowstone_dust",1));
+        rejected(() -> catalog.validate(List.of(brewBase,brewOut,brewDup),m -> true));
+        var brewBadInput = stationDef("brew_bad_input","SPLASH_POTION","minecraft:splash_potion_bad",
+            Recipe.brewing("craftismine:brew_bad_input_recipe","minecraft:sugar","minecraft:glowstone_dust",1));
+        rejected(() -> catalog.validate(List.of(brewBadInput),m -> true));
+
+        var cookDup = stationDef("cook_dup","COOKED_RABBIT","minecraft:cooked_rabbit",
+            Recipe.cooking("craftismine:cook_dup_recipe",CookingStation.FURNACE,"craftismine:cook_in",1,0.35f,40));
+        rejected(() -> catalog.validate(List.of(cookIn,cookFurnace,cookDup),m -> true));
+        var cookBadExp = stationDef("cook_bad_exp","COOKED_RABBIT","minecraft:cooked_rabbit_exp",
+            Recipe.cooking("craftismine:cook_bad_exp_recipe",CookingStation.FURNACE,"craftismine:cook_in",1,-1f,40));
+        rejected(() -> catalog.validate(List.of(cookIn,cookBadExp),m -> true));
+        var cookBadTime = stationDef("cook_bad_time","COOKED_RABBIT","minecraft:cooked_rabbit_time",
+            Recipe.cooking("craftismine:cook_bad_time_recipe",CookingStation.FURNACE,"craftismine:cook_in",1,0.35f,0));
+        rejected(() -> catalog.validate(List.of(cookIn,cookBadTime),m -> true));
+
+        var smithDup = stationDef("smith_dup","DIAMOND_HOE","minecraft:diamond_hoe",
+            Recipe.smithing("craftismine:smith_dup_recipe",
+                "craftismine:smith_template","craftismine:smith_base","craftismine:smith_add",1));
+        rejected(() -> catalog.validate(List.of(smithTemplate,smithBase,smithAdd,smithOut,smithDup),m -> true));
+
+        var dir = Files.createTempDirectory("craftismine-station-test");
+        try {
+            Files.writeString(dir.resolve("brew.yml"), """
+                schema: 1
+                id: craftismine:brew_cfg
+                revision: 1
+                enabled: true
+                material: SPLASH_POTION
+                display: 测试药水
+                slot: NONE
+                java_model: minecraft:splash_potion
+                bedrock_id: craftismine:brew_cfg
+                effects: []
+                recipe:
+                  key: craftismine:brew_cfg_recipe
+                  type: brewing
+                  input: minecraft:potion
+                  ingredient: minecraft:glowstone_dust
+                """);
+            Files.writeString(dir.resolve("smith.yml"), """
+                schema: 1
+                id: craftismine:smith_cfg
+                revision: 1
+                enabled: true
+                material: NETHERITE_SWORD
+                display: 测试剑
+                slot: NONE
+                java_model: minecraft:netherite_sword
+                bedrock_id: craftismine:smith_cfg
+                effects: []
+                recipe:
+                  key: craftismine:smith_cfg_recipe
+                  type: smithing
+                  template: minecraft:netherite_upgrade_smithing_template
+                  base: minecraft:diamond_sword
+                  addition: minecraft:diamond
+                """);
+            Files.writeString(dir.resolve("smelt.yml"), """
+                schema: 1
+                id: craftismine:smelt_cfg
+                revision: 1
+                enabled: true
+                material: COOKED_BEEF
+                display: 测试牛排
+                slot: NONE
+                java_model: minecraft:cooked_beef
+                bedrock_id: craftismine:smelt_cfg
+                effects: []
+                recipe:
+                  key: craftismine:smelt_cfg_recipe
+                  type: smelting
+                  input: minecraft:beef
+                  count: 1
+                  experience: 0.35
+                  time: 40
+                """);
+            Files.writeString(dir.resolve("camp.yml"), """
+                schema: 1
+                id: craftismine:camp_cfg
+                revision: 1
+                enabled: true
+                material: COOKED_CHICKEN
+                display: 测试烤鸡
+                slot: NONE
+                java_model: minecraft:cooked_chicken
+                bedrock_id: craftismine:camp_cfg
+                effects: []
+                recipe:
+                  key: craftismine:camp_cfg_recipe
+                  type: campfire
+                  input: minecraft:chicken
+                  time: 60
+                """);
+            var parsed = Config.read(dir);
+            var checked = catalog.validate(parsed,m -> true);
+            assert checked.size()==4
+                && checked.get("craftismine:brew_cfg").recipe().orElseThrow().mechanism() instanceof Brewing
+                && checked.get("craftismine:smith_cfg").recipe().orElseThrow().mechanism() instanceof Smithing
+                && checked.get("craftismine:smelt_cfg").recipe().orElseThrow().mechanism()
+                    instanceof Cooking smelt && smelt.station()==CookingStation.FURNACE && smelt.time()==40
+                && checked.get("craftismine:camp_cfg").recipe().orElseThrow().mechanism()
+                    instanceof Cooking camp && camp.station()==CookingStation.CAMPFIRE && camp.time()==60;
+        } finally {
+            try (var files = Files.list(dir)) { for (var path : files.toList()) Files.deleteIfExists(path); }
+            Files.deleteIfExists(dir);
+        }
+        System.out.println("PASS brewing/smithing/four cooking recipe models, validation, duplicates and YAML parsing");
     }
 
     private static void recipeEvents(Catalog catalog) {

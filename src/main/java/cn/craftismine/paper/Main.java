@@ -40,6 +40,8 @@ public final class Main extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this,this);
         getServer().getPluginManager().registerEvents(new RecipeIsolation(catalog,recipes),this);
         api.start(getServer().getServicesManager(),this);
+        // Other plugins/datapack reloads may append recipes after ours; keep our matches last.
+        getServer().getScheduler().runTaskTimer(this,recipes::ensurePriority,1L,100L);
         reset();
         getServer().getScheduler().runTaskTimer(this,() -> {
             if (!catalog.current().isEmpty()) Bukkit.getOnlinePlayers().forEach(this::sync);
@@ -173,9 +175,18 @@ public final class Main extends JavaPlugin implements Listener {
                     if (active.isEmpty()) sender.sendMessage("当前没有已注册配方");
                     else sender.sendMessage(active.entrySet().stream().map(e -> {
                         var r = e.getValue();
-                        var shape = r instanceof org.bukkit.inventory.ShapedRecipe shaped
-                            ? "有序 " + shaped.getShape().length + "x" + shaped.getShape()[0].length() : "无序";
-                        return e.getKey() + " [" + shape + "] -> " + r.getResult().getType().name() + " x" + r.getResult().getAmount();
+                        var kind = switch (r) {
+                            case org.bukkit.inventory.ShapedRecipe shaped -> "有序 " + shaped.getShape().length + "x" + shaped.getShape()[0].length();
+                            case org.bukkit.inventory.ShapelessRecipe ignored -> "无序";
+                            case org.bukkit.inventory.BrewingRecipe ignored -> "酿造台";
+                            case org.bukkit.inventory.SmithingTransformRecipe ignored -> "锻造台";
+                            case org.bukkit.inventory.FurnaceRecipe cooking -> "熔炉 " + cooking.getCookingTime() + "t";
+                            case org.bukkit.inventory.BlastingRecipe cooking -> "高炉 " + cooking.getCookingTime() + "t";
+                            case org.bukkit.inventory.SmokingRecipe cooking -> "烟熏炉 " + cooking.getCookingTime() + "t";
+                            case org.bukkit.inventory.CampfireRecipe cooking -> "营火 " + cooking.getCookingTime() + "t";
+                            default -> r.getClass().getSimpleName();
+                        };
+                        return e.getKey() + " [" + kind + "] -> " + r.getResult().getType().name() + " x" + r.getResult().getAmount();
                     }).toList().toString());
                 }
                 default -> {

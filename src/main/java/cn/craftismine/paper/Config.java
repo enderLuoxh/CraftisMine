@@ -64,16 +64,37 @@ final class Config {
     }
 
     private static Recipe recipe(Object obj) {
-        var r = fields(obj,"key","type","ingredients","pattern","count");
+        var r = fields(obj,"key","type","ingredients","pattern","count",
+            "input","ingredient","template","base","addition","experience","time");
         var key = string(r,"key");
         var count = r.containsKey("count") ? number(r,"count") : 1;
         if (count<1 || count>64) throw new IllegalArgumentException("recipe count must be 1..64");
         var type = r.containsKey("type") ? string(r,"type") : "shapeless";
-        if ("shapeless".equals(type)) {
-            if (r.containsKey("pattern")) throw new IllegalArgumentException("shapeless recipe cannot have pattern");
-            return new Recipe(key,strings(r.get("ingredients"),"ingredients"),null,count);
-        }
-        if (!"shaped".equals(type)) throw new IllegalArgumentException("recipe type must be shapeless or shaped");
+        return switch (type) {
+            case "shapeless" -> {
+                only(r,"key","type","ingredients","count");
+                yield new Recipe(key,strings(r.get("ingredients"),"ingredients"),null,count);
+            }
+            case "shaped" -> shapedRecipe(r,key,count);
+            case "brewing" -> {
+                only(r,"key","type","input","ingredient","count");
+                yield Recipe.brewing(key,string(r,"input"),string(r,"ingredient"),count);
+            }
+            case "smithing" -> {
+                only(r,"key","type","template","base","addition","count");
+                yield Recipe.smithing(key,string(r,"template"),string(r,"base"),string(r,"addition"),count);
+            }
+            case "smelting", "furnace" -> cookingRecipe(r,key,count,CookingStation.FURNACE,200);
+            case "blasting", "blast_furnace" -> cookingRecipe(r,key,count,CookingStation.BLAST_FURNACE,200);
+            case "smoking", "smoker" -> cookingRecipe(r,key,count,CookingStation.SMOKER,200);
+            case "campfire" -> cookingRecipe(r,key,count,CookingStation.CAMPFIRE,600);
+            default -> throw new IllegalArgumentException(
+                "recipe type must be shapeless, shaped, brewing, smithing, smelting, blasting, smoking or campfire");
+        };
+    }
+
+    private static Recipe shapedRecipe(Map<?,?> r, String key, int count) {
+        only(r,"key","type","ingredients","pattern","count");
         if (!(r.get("pattern") instanceof List<?> rawPattern)) throw new IllegalArgumentException("shaped recipe requires pattern list");
         if (!(r.get("ingredients") instanceof Map<?,?> rawKeys)) throw new IllegalArgumentException("shaped recipe requires ingredients map");
         var pattern = new ArrayList<String>();
@@ -94,6 +115,27 @@ final class Config {
             keys.put(symbol.charAt(0),ref);
         }
         return Recipe.shaped(key,pattern,keys,count);
+    }
+
+    private static Recipe cookingRecipe(Map<?,?> r, String key, int count,
+                                        CookingStation station, int defaultTime) {
+        only(r,"key","type","input","count","experience","time");
+        double experience = r.containsKey("experience") ? decimal(r,"experience") : 0.0;
+        if (!Double.isFinite(experience) || experience<0.0 || experience>1000.0)
+            throw new IllegalArgumentException("recipe experience must be between 0 and 1000");
+        int time = r.containsKey("time") ? number(r,"time") : defaultTime;
+        if (time<1 || time>72000) throw new IllegalArgumentException("recipe time must be between 1 and 72000 ticks");
+        return Recipe.cooking(key,station,string(r,"input"),count,(float)experience,time);
+    }
+
+    private static void only(Map<?,?> map, String... allowed) {
+        if (!Set.of(allowed).containsAll(map.keySet()))
+            throw new IllegalArgumentException("unexpected recipe fields "+map.keySet());
+    }
+
+    private static double decimal(Map<?,?> map, String key) {
+        if (map.get(key) instanceof Number n && Double.isFinite(n.doubleValue())) return n.doubleValue();
+        throw new IllegalArgumentException("expected number "+key);
     }
 
     private static List<String> strings(Object value, String label) {
