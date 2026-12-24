@@ -70,7 +70,7 @@ final class Recipes {
             var m = Items.matchMaterial(raw.id());
             if (m == null) throw new IllegalArgumentException("unknown ingredient item "+raw.id());
             if (raw.components().isEmpty())
-                return RecipeChoice.predicateChoice(s -> s != null && s.getType() == m, ItemStack.of(m));
+                return RecipeChoice.exactChoice(ItemStack.of(m));
             var predicate = Components.predicate(raw.components());
             return RecipeChoice.predicateChoice(s -> s != null && s.getType() == m && predicate.test(s),
                 ItemStack.of(m));

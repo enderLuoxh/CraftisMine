@@ -62,8 +62,8 @@ components:
 
 匹配规则：
 
-- `minecraft:<id>` 不写 `components`：按该底材匹配任意物品（原版 ingredient 语义）。
-- `minecraft:<id>` 写 `components`：底材匹配，且组件谓词匹配。谓词使用原版数据组件谓词格式，例如：
+- `minecraft:<id>` 不写 `components`：只匹配**没有任何额外组件的纯原版物品**（例如 `minecraft:glowstone_dust` 不会匹配带 `custom_name` 的自定义星尘）。
+- `minecraft:<id>` 写 `components`：底材匹配，且组件谓词匹配（允许额外组件）。谓词使用原版数据组件谓词格式，例如：
   ```json
   "components": {
     "minecraft:potion_contents": {
@@ -269,7 +269,7 @@ components:
 ## 7. 运行时优先级与隔离
 
 - `Recipes.ensurePriority()` 在注册/重载后及每 100 tick 将本插件配方持有者移到各 `RecipeType` 桶末尾（`CRAFTING`、`SMELTING`、`BLASTING`、`SMOKING`、`CAMPFIRE_COOKING`、`SMITHING`、`BREWING`、`STONECUTTING`）。
-- 原料使用 `RecipeChoice.predicateChoice`（组合组件谓词）或 `exactChoice`（`craftismine:` 定义无额外谓词时）；谓词由原版 Ingredient stack predicate 调用。
+- 原料使用 `exactChoice`（不写 `components` 的 `minecraft:` 纯原版物品、无额外谓词的 `craftismine:` 定义）或 `predicateChoice`（有组件谓词时）；谓词由原版 Ingredient stack predicate 调用。
 - `RecipeIsolation` 以“完整 `material + components` 等于某个启用定义”判断受保护物品：
   - 本插件配方命中时放行：合成台/2×2、合成器、酿造台、锻造台、切石机、熔炉/高炉/烟熏炉/营火。
   - 非本插件配方且含受保护物品时：清空/取消工作台与 2×2、合成器、铁砧、砂轮、切石机、制图台、织布机、酿造台和烹饪站点的结果；受保护的燃料不会被消耗；营火完成时会原样退回受保护输入。

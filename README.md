@@ -72,8 +72,8 @@ components:
 - `raw[].key`：单字符、配方内唯一，并且必须被该配方的 pattern/ingredients/ingredient/template/base/addition/input/reagent 使用。
 - `raw[].id`：`minecraft:<物品>` 或 `craftismine:<物品定义 ID>`。
 - `raw[].components`：可选的**组件匹配谓词**。它是原版 `DataComponentPredicate` 的 JSON 语法，例如 `potion_contents.effects.contains`，不是产物组件补丁。未写/`{}` 表示只按 id 匹配：
-  - `minecraft:<id>` 不写 components → 匹配该底材的任意物品（包括带组件的物品，符合原版 ingredient 语义）。
-  - `minecraft:<id>` 写 components → 底材 + 给定组件谓词。
+  - `minecraft:<id>` 不写 components → 只匹配**没有任何额外组件的纯原版物品**（例如 `minecraft:glowstone_dust` 不会匹配带 `custom_name` 的自定义星尘）。
+  - `minecraft:<id>` 写 components → 底材 + 给定组件谓词（允许额外组件）。
   - `craftismine:<id>` → 先要求实际物品与物品定义的完整 `material + components` 相等；若还写了 components，再额外满足该谓词。
 - `result`（酿造用 `output`）是原版 `ItemStackTemplate` 结构：`id`、可选的 `count`（默认 1，1–64）、可选的 `components`（产物组件补丁）。
   - `id` 为 `craftismine:<id>`：以该物品定义的 `components` 为底，再应用 `result.components`。

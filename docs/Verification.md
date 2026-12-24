@@ -12,6 +12,7 @@
 - 输出组件：`result.components` 的 `enchantment_glint_override`、`unbreakable` 在合成、锻造结果中可见；酿造 `output.components` 的 glint 直接出现在产物；锻造 `copyDataComponents=true` 验证了 base 的 glint 被复制、result 的 `unbreakable` 叠加并保留定义的 `custom_name`。
 - NMS 配方选择：熔炉/高炉/烟熏炉/营火、切石机、酿造台、锻造台均选中 `craftismine:...` 配方（`ensurePriority` 包含 `STONECUTTING`）；合成台有序/无序查询同样选中新配方。
 - 0.4 的旧 YAML 内嵌 recipe 写法按新配置解析器会被拒绝，确认不做静默迁移。
+- 回归修正：不写 `components` 的 `minecraft:` 原料改为 `exactChoice` 纯原版物品（此前按底材谓词匹配，导致自定义星尘和原版萤石粉同为 `GLOWSTONE_DUST` 时星尘误命中 hoshino 光环配方并触发酿造台缓存串方）；更新后 `hoshino` 的萤石粉原料不再匹配星尘，星尘走 `lunar_splash` 配方。
 
 ## 0.3 验证记录
 
