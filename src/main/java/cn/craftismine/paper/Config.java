@@ -81,19 +81,80 @@ final class Config {
         var drops = new ArrayList<Drops.DropSpec>();
         for (var o : list) {
             var e = object(o, "drop");
-            fields(e, "id", "chance", "count", "only_player_kill");
+            fields(e, "id", "chance", "unenchanted_chance", "enchanted_chance",
+                "enchantment", "count", "only_player_kill");
             var id = string(e, "id");
             require(id.matches("craftismine:[a-z0-9_./-]+"), "drop id must be a craftismine item: "+id);
-            double chance = e.containsKey("chance") ? decimal(e.get("chance"), "chance") : 1.0;
-            if (!Double.isFinite(chance) || chance < 0.0 || chance > 1.0)
-                throw new IllegalArgumentException("drop chance must be between 0 and 1");
+            boolean hasChance = e.containsKey("chance"), hasUnenchanted = e.containsKey("unenchanted_chance");
+            if (hasChance && hasUnenchanted)
+                throw new IllegalArgumentException("use either chance or unenchanted_chance, not both");
+            double unenchanted = hasChance ? decimal(e.get("chance"), "chance")
+                : hasUnenchanted ? decimal(e.get("unenchanted_chance"), "unenchanted_chance") : 1.0;
+            if (!Double.isFinite(unenchanted) || unenchanted < 0.0 || unenchanted > 1.0)
+                throw new IllegalArgumentException("unenchanted_chance must be between 0 and 1");
+            Drops.LevelBasedValue enchanted = e.containsKey("enchanted_chance")
+                ? levelValue(e.get("enchanted_chance")) : null;
+            if (enchanted != null && !hasChance && !hasUnenchanted)
+                throw new IllegalArgumentException("enchanted_chance requires unenchanted_chance or chance");
+            if (e.containsKey("enchantment") && !string(e, "enchantment").equals("minecraft:looting"))
+                throw new IllegalArgumentException("only enchantment minecraft:looting is supported");
             int count = e.containsKey("count") ? positiveInt(e.get("count"), "count") : 1;
             if (count < 1 || count > 64)
                 throw new IllegalArgumentException("drop count must be 1..64");
             boolean onlyPlayerKill = e.containsKey("only_player_kill") && bool(e, "only_player_kill");
-            drops.add(new Drops.DropSpec(id, chance, count, onlyPlayerKill));
+            drops.add(new Drops.DropSpec(id, unenchanted, enchanted, count, onlyPlayerKill));
         }
         return new Drops.Rule(entity, drops);
+    }
+
+    /** Vanilla LevelBasedValue JSON/YAML shape used by random_chance_with_enchanted_bonus.enchanted_chance. */
+    private static Drops.LevelBasedValue levelValue(Object value) {
+        if (value instanceof Number n) {
+            double number = n.doubleValue();
+            require(Double.isFinite(number), "enchanted_chance number must be finite");
+            return new Drops.ConstantValue(number);
+        }
+        var m = object(value, "enchanted_chance");
+        var type = string(m, "type");
+        if (type.startsWith("minecraft:")) type = type.substring("minecraft:".length());
+        return switch (type) {
+            case "constant" -> {
+                fields(m, "type", "value");
+                yield new Drops.ConstantValue(decimal(m.get("value"), "value"));
+            }
+            case "linear" -> {
+                fields(m, "type", "base", "per_level_above_first");
+                yield new Drops.LinearValue(decimal(m.get("base"), "base"),
+                    decimal(m.get("per_level_above_first"), "per_level_above_first"));
+            }
+            case "lookup" -> {
+                fields(m, "type", "values", "fallback");
+                if (!(m.get("values") instanceof List<?> raw) || raw.isEmpty())
+                    throw new IllegalArgumentException("lookup values must be a non-empty list");
+                var values = new ArrayList<Double>();
+                for (var rawValue : raw) values.add(decimal(rawValue, "lookup values"));
+                yield new Drops.LookupValue(values, levelValue(m.get("fallback")));
+            }
+            case "clamped" -> {
+                fields(m, "type", "value", "min", "max");
+                double min = decimal(m.get("min"), "min"), max = decimal(m.get("max"), "max");
+                require(min <= max, "clamped min must not exceed max");
+                yield new Drops.ClampedValue(levelValue(m.get("value")), min, max);
+            }
+            case "exponent" -> {
+                fields(m, "type", "base", "power");
+                yield new Drops.ExponentValue(levelValue(m.get("base")), levelValue(m.get("power")));
+            }
+            case "levels_squared" -> {
+                fields(m, "type", "added");
+                yield new Drops.LevelsSquaredValue(decimal(m.get("added"), "added"));
+            }
+            case "fraction" -> {
+                fields(m, "type", "numerator", "denominator");
+                yield new Drops.FractionValue(levelValue(m.get("numerator")), levelValue(m.get("denominator")));
+            }
+            default -> throw new IllegalArgumentException("unknown enchanted_chance type "+type);
+        };
     }
 
     private static Object load(Path path) throws IOException {

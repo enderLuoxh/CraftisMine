@@ -203,17 +203,28 @@ public final class Regression {
                 entity: minecraft:zombie
                 drops:
                   - id: craftismine:token
-                    chance: 0.25
+                    unenchanted_chance: 0.25
+                    enchanted_chance:
+                      type: minecraft:linear
+                      base: 0.35
+                      per_level_above_first: 0.01
                     count: 2
                   - id: craftismine:cap
+                    chance: 0.25
                     only_player_kill: true
                 """);
             var rules = Config.readDrops(dropDir);
             assert rules.size()==1 && rules.getFirst().entity().equals("minecraft:zombie");
             var drops = rules.getFirst().drops();
-            assert drops.size()==2 && drops.get(0).chance()==0.25 && drops.get(0).count()==2
-                && !drops.get(0).onlyPlayerKill() && drops.get(1).chance()==1.0
-                && drops.get(1).count()==1 && drops.get(1).onlyPlayerKill();
+            assert drops.size()==2 && drops.get(0).unenchantedChance()==0.25 && drops.get(0).count()==2
+                && !drops.get(0).onlyPlayerKill() && drops.get(0).enchantedChance()!=null
+                && Drops.effectiveChance(drops.get(0),0)==0.25
+                && Drops.effectiveChance(drops.get(0),1)==0.35
+                && Drops.effectiveChance(drops.get(0),2)==0.36
+                && Drops.effectiveChance(drops.get(0),3)==0.37;
+            assert drops.get(1).unenchantedChance()==0.25 && drops.get(1).enchantedChance()==null
+                && drops.get(1).count()==1 && drops.get(1).onlyPlayerKill()
+                && Drops.effectiveChance(drops.get(1),3)==0.25;
             Drops.validate(book, rules);
             for (var bad : List.of(
                     "entity: bad\ndrops:\n  - id: craftismine:token\n",
@@ -221,6 +232,11 @@ public final class Regression {
                     "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    chance: 1.1\n",
                     "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    count: 0\n",
                     "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    count: 65\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    chance: 0.2\n    unenchanted_chance: 0.2\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    enchanted_chance:\n      type: minecraft:linear\n      base: 0.35\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    unenchanted_chance: 0.25\n    enchanted_chance:\n      type: minecraft:quadratic\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    unenchanted_chance: 0.25\n    enchanted_chance: 1.5\n",
+                    "entity: minecraft:zombie\ndrops:\n  - id: craftismine:token\n    unenchanted_chance: 0.25\n    enchantment: minecraft:unbreaking\n",
                     "entity: minecraft:zombie\ndrops: []\n")) {
                 var bd = Files.createTempDirectory("craftismine-bad-drops");
                 try {
@@ -287,6 +303,15 @@ public final class Regression {
 
         assert !Main.permitted(false,true,"give") && !Main.permitted(true,false,"give");
         assert Main.permitted(true,true,"give") && Main.permitted(true,false,"check");
+        var tabIds = List.of("craftismine:cap","craftismine:token");
+        var tabTriggers = Arrays.stream(Trigger.values()).map(t -> t.name().toLowerCase(Locale.ROOT)).toList();
+        assert Main.tabComplete(new String[]{"g"}, tabIds, tabTriggers, true, true, true).equals(List.of("give"));
+        assert Main.tabComplete(new String[]{"give","craft"}, tabIds, tabTriggers, true, true, true).equals(tabIds);
+        assert Main.tabComplete(new String[]{"give",""}, tabIds, tabTriggers, true, false, true).isEmpty();
+        assert Main.tabComplete(new String[]{"why","h"}, tabIds, tabTriggers, true, false, true).equals(List.of("hit"));
+        assert Main.tabComplete(new String[]{"inspect"}, tabIds, tabTriggers, true, true, false).isEmpty();
+        assert Main.tabComplete(new String[]{"check"}, tabIds, tabTriggers, true, true, false).equals(List.of("check"));
+        assert Main.tabComplete(new String[]{"give","craft"}, tabIds, tabTriggers, false, true, true).isEmpty();
         var once = new Once<Object>();
         var e = new Object();
         assert once.first(e) && !once.first(e) && once.first(new Object());

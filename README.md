@@ -3,7 +3,7 @@
 大黑狗 Paper 26.3 自定义物品与配方框架。插件名 CraftisMine，Gradle 的 jar 任务固定输出 `build/libs/CraftisMine.jar`。
 
 0.4 把物品定义和配方拆开：`items/` 用 `material` + `components` 描述物品，`recipes/` 用原版风格的 JSON 描述合成、切石、烧炼、锻造和酿造配方。此版本已在 Paper 26.3 测试服与 Geyser 基岩端联调，尚未在正式服部署。
-0.5 新增 `drops/` 怪物掉落配置：可按生物、概率、数量与是否仅玩家击杀配置掉落，掉落物直接按物品定义生成。
+0.5 新增 `drops/` 怪物掉落配置：可按生物、概率、数量与是否仅玩家击杀配置掉落，掉落物直接按物品定义生成；抢夺加成套用原版 `random_chance_with_enchanted_bonus` 的 `enchanted_chance` LevelBasedValue 写法。
 
 ## 配置目录
 
@@ -33,7 +33,11 @@ plugins/CraftisMine/
 entity: minecraft:zombie
 drops:
   - id: craftismine:alice_halo
-    chance: 0.5
+    unenchanted_chance: 0.5
+    enchanted_chance:
+      type: minecraft:linear
+      base: 1.0
+      per_level_above_first: 0.0
     count: 1
     only_player_kill: true
 ```
@@ -124,6 +128,7 @@ components:
 ## 运维命令
 
 全部要求 `craftismine.admin`（默认 op）；`/craftismine give` 还要求显式授予 `craftismine.demo`。
+支持 Tab 补全：动作、`give` 的已启用物品 ID、`why` 的 trigger 名称。
 
 - `/craftismine check`：解析 items + recipes 并检查冲突，不替换运行状态。
 - `/craftismine reload`：重新读取并注册；失败保留旧表。

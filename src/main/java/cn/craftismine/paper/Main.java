@@ -17,7 +17,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.plugin.java.JavaPlugin;
 import java.util.*;
 
-public final class Main extends JavaPlugin implements Listener {
+public final class Main extends JavaPlugin implements Listener, TabExecutor {
     private final Catalog catalog = new Catalog();
     private final Recipes recipes = new Recipes();
     private final Drops drops = new Drops(catalog);
@@ -169,6 +169,40 @@ public final class Main extends JavaPlugin implements Listener {
     static boolean permitted(boolean admin, boolean demo, String action) {
         return admin && (!"give".equals(action) || demo);
     }
+
+    @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        return tabComplete(args, catalog.current().keySet(),
+            Arrays.stream(Trigger.values()).map(t -> t.name().toLowerCase(Locale.ROOT)).toList(),
+            sender.hasPermission("craftismine.admin"), sender.hasPermission("craftismine.demo"),
+            sender instanceof Player);
+    }
+
+    /** Pure completion logic, kept separate so it can be regression-tested without a server. */
+    static List<String> tabComplete(String[] args, Collection<String> itemIds, Collection<String> triggers,
+                                    boolean admin, boolean demo, boolean player) {
+        if (!admin) return List.of();
+        String prefix = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        if (args.length <= 1) {
+            var actions = new ArrayList<>(List.of("check", "reload", "list", "recipes"));
+            if (player) {
+                actions.add("inspect");
+                actions.add("why");
+                if (demo) actions.add("give");
+            }
+            return actions.stream().filter(a -> a.startsWith(prefix)).sorted().toList();
+        }
+        String action = args[0].toLowerCase(Locale.ROOT);
+        if (args.length != 2) return List.of();
+        String value = args[1].toLowerCase(Locale.ROOT);
+        if (action.equals("give") && player && demo) {
+            return itemIds.stream().filter(id -> id.toLowerCase(Locale.ROOT).startsWith(value)).sorted().toList();
+        }
+        if (action.equals("why") && player) {
+            return triggers.stream().filter(t -> t.toLowerCase(Locale.ROOT).startsWith(value)).sorted().toList();
+        }
+        return List.of();
+    }
+
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args) {
         if (args.length==0) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
