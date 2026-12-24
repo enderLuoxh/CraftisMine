@@ -1,67 +1,77 @@
 package cn.craftismine.paper;
 
 import cn.craftismine.api.CraftisMine.*;
-import cn.craftismine.rules.Recognition;
-import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import cn.craftismine.rules.RecipeSpec;
 import net.kyori.adventure.text.Component;
-import org.bukkit.*;
-import org.bukkit.inventory.*;
-import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 import java.util.*;
 
 final class Items {
-    private static final NamespacedKey ID = new NamespacedKey("craftismine","id");
-    private static final NamespacedKey REV = new NamespacedKey("craftismine","revision");
+    private Items() {}
+
+    /** Accepts a namespaced vanilla item ID such as {@code minecraft:netherite_helmet}. */
+    static Material matchMaterial(String id) {
+        if (id == null || !id.startsWith("minecraft:")) return null;
+        try {
+            var m = Material.valueOf(id.substring(10).toUpperCase(Locale.ROOT));
+            return m == Material.AIR || m == Material.CAVE_AIR || m == Material.VOID_AIR
+                || m == Material.TOTEM_OF_UNDYING ? null : m;
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    static boolean material(String id) { return matchMaterial(id) != null; }
 
     static ItemStack build(Definition d) {
-        var stack = ItemStack.of(Material.valueOf(d.material()));
-        stack.editMeta(meta -> {
-            meta.displayName(Component.text(d.display()));
-            meta.setItemModel(Objects.requireNonNull(NamespacedKey.fromString(d.javaModel())));
-            var data = meta.getPersistentDataContainer();
-            data.set(ID,PersistentDataType.STRING,d.id());
-            data.set(REV,PersistentDataType.INTEGER,d.revision());
-        });
+        if (matchMaterial(d.material()) == null)
+            throw new IllegalArgumentException(d.id()+" unknown material "+d.material());
+        return Components.stack(d.material(), 1, d.components());
+    }
+
+    /** Builds a recipe result. Result components are a patch over the referenced definition. */
+    static ItemStack result(Map<String,Definition> defs, RecipeSpec.Result result) {
+        var components = new LinkedHashMap<String,Object>();
+        String material;
+        if (result.id().startsWith("craftismine:")) {
+            var d = defs.get(result.id());
+            if (d == null) throw new IllegalArgumentException("unknown result item "+result.id());
+            material = d.material();
+            components.putAll(d.components());
+        } else if (result.id().startsWith("minecraft:")) {
+            material = result.id();
+        } else {
+            throw new IllegalArgumentException("bad result id "+result.id());
+        }
+        components.putAll(result.components());
+        var stack = Components.stack(material, result.count(), components);
+        if (result.count() > stack.getMaxStackSize())
+            throw new IllegalArgumentException("result count exceeds max stack size: "+result.id());
         return stack;
     }
 
     static Optional<Identity> identify(Map<String,Definition> definitions, ItemStack stack) {
         if (stack == null || stack.isEmpty()) return Optional.empty();
-        var data = stack.getPersistentDataContainer();
-        boolean tagged = data.has(ID) || data.has(REV);
-        boolean legacy = !tagged && stack.getType()==Material.NETHERITE_HELMET;
-        try {
-            return Recognition.match(definitions, stack.getType().name(), tagged,
-            data.has(ID,PersistentDataType.STRING) ? data.get(ID,PersistentDataType.STRING) : null,
-            data.has(REV,PersistentDataType.INTEGER) ? data.get(REV,PersistentDataType.INTEGER) : null,
-            legacy && marker(stack,"alice_halo"), legacy && marker(stack,"kei_halo"));
-        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException | RuntimeException ex) {
-            return Optional.empty();
+        for (var d : definitions.values()) {
+            try {
+                if (Components.same(stack, build(d))) return Optional.of(new Identity(d.id(), Origin.DEFINITION));
+            } catch (RuntimeException ignored) {
+                // An invalid definition is reported when the config is loaded; skip it here.
+            }
         }
+        return Optional.empty();
     }
 
-    /**
-     * True for any item that is recognised as a CraftisMine item, and also for stale
-     * items that still carry our PDC marker after a definition was disabled or revised.
-     * Such items must never be consumed by a vanilla recipe.
-     */
     static boolean isProtected(Map<String,Definition> definitions, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return false;
-        if (identify(definitions, stack).isPresent()) return true;
-        var data = stack.getPersistentDataContainer();
-        return data.has(ID) || data.has(REV);
+        return identify(definitions, stack).isPresent();
     }
 
-    private static boolean marker(ItemStack stack, String name)
-            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        return ArgumentTypes.itemPredicate().parse(new com.mojang.brigadier.StringReader("minecraft:netherite_helmet[minecraft:custom_data~{"
-                +name+":1}]")).test(stack);
-    }
-
-    static boolean material(String name) {
+    static Component displayName(Definition d) {
         try {
-            var m = Material.valueOf(name);
-            return !m.isAir() && m.isItem() && m != Material.TOTEM_OF_UNDYING;
-        } catch (IllegalArgumentException ex) { return false; }
+            return build(d).displayName();
+        } catch (RuntimeException ignored) {
+            return Component.text(d.id());
+        }
     }
 }

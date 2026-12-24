@@ -3,6 +3,7 @@ package cn.craftismine.paper;
 import cn.craftismine.rules.Catalog;
 import com.destroystokyo.paper.event.inventory.PrepareResultEvent;
 import io.papermc.paper.event.player.PlayerStonecutterRecipeSelectEvent;
+import org.bukkit.Keyed;
 import org.bukkit.block.Crafter;
 import org.bukkit.block.data.type.Campfire;
 import org.bukkit.event.Event;
@@ -17,15 +18,17 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.CraftingRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.SmithingInventory;
+import org.bukkit.inventory.StonecutterInventory;
 
 /**
  * Keeps custom items inside CraftisMine's own runtime recipes.
  *
  * <p>Paper prioritises runtime-added recipes over data-pack/vanilla recipes, so a
- * grid that matches a CraftisMine recipe still resolves to that recipe. Everything
- * else that would consume a custom item through a vanilla recipe is blocked:
- * crafting tables, the crafter block, furnaces/campfires, stonecutter, smithing,
- * anvil, grindstone, cartography table, loom and brewing.</p>
+ * grid/station input that matches a CraftisMine recipe still resolves to that recipe.
+ * Everything else that would consume a custom item through a vanilla recipe is
+ * blocked: crafting tables, the crafter block, furnaces/campfires, stonecutter,
+ * smithing, anvil, grindstone, cartography table, loom and brewing.</p>
  */
 final class RecipeIsolation implements Listener {
     private final Catalog catalog;
@@ -51,7 +54,15 @@ final class RecipeIsolation implements Listener {
     }
 
     private boolean owned(org.bukkit.inventory.Recipe recipe) {
-        return recipe instanceof CraftingRecipe crafting && recipes.owns(crafting.getKey());
+        return recipe instanceof Keyed keyed && recipes.owns(keyed.getKey());
+    }
+
+    /** The menu sets recipeUsed before firing its prepare event; the input fallback is only for test doubles. */
+    private boolean ownedSmithing(SmithingInventory inventory) {
+        var recipe = inventory.getRecipe();
+        if (recipe instanceof Keyed keyed) return recipes.owns(keyed.getKey());
+        if (recipe != null) return false;
+        return recipes.matchesSmithing(inventory.getInputTemplate(),inventory.getInputEquipment(),inventory.getInputMineral());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -77,16 +88,21 @@ final class RecipeIsolation implements Listener {
         var top = event.getView().getTopInventory();
         var type = top.getType();
         if (type == InventoryType.CRAFTING || type == InventoryType.WORKBENCH) return;
+        if (top instanceof SmithingInventory smithing && anyProtected(top) && ownedSmithing(smithing)) return;
+        if (top instanceof StonecutterInventory stonecutter && anyProtected(top)
+            && recipes.matchesStonecutting(stonecutter.getInputItem(), event.getResult())) return;
         if (anyProtected(top)) event.setResult(null);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void smith(org.bukkit.event.inventory.SmithItemEvent event) {
-        if (anyProtected(event.getInventory())) event.setCancelled(true);
+        if (!anyProtected(event.getInventory())) return;
+        if (!ownedSmithing(event.getInventory())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void stonecutter(PlayerStonecutterRecipeSelectEvent event) {
+        if (event.getStonecuttingRecipe() instanceof Keyed keyed && recipes.owns(keyed.getKey())) return;
         if (isProtected(event.getStonecutterInventory().getInputItem())) event.setCancelled(true);
     }
 
@@ -94,13 +110,16 @@ final class RecipeIsolation implements Listener {
     public void insertIntoCampfire(PlayerInteractEvent event) {
         var block = event.getClickedBlock();
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && block != null
-                && block.getBlockData() instanceof Campfire && isProtected(event.getItem()))
+                && block.getBlockData() instanceof Campfire && isProtected(event.getItem())
+                && !recipes.acceptsCampfireInput(event.getItem()))
             event.setUseInteractedBlock(Event.Result.DENY);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void cook(BlockCookEvent event) {
         if (!isProtected(event.getSource())) return;
+        var recipe = event.getRecipe();
+        if (recipe != null && recipes.owns(recipe.getKey())) return;
         // A cancelled campfire completion leaves its slot occupied and retries every tick.
         // Let items already in a campfire finish by dropping the original stack unchanged.
         if (event.getBlock().getBlockData() instanceof Campfire)
@@ -121,11 +140,27 @@ final class RecipeIsolation implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void brew(BrewEvent event) {
         var contents = event.getContents();
-        for (int slot = 0; slot <= 3; slot++)
-            if (isProtected(contents.getItem(slot))) {
-                event.setCancelled(true);
-                return;
+        var ingredient = contents.getItem(3);
+        boolean anyProtected = isProtected(ingredient);
+        boolean anyBottle = false;
+        for (int slot = 0; slot < 3; slot++) {
+            var bottle = contents.getItem(slot);
+            if (bottle==null || bottle.isEmpty()) continue;
+            anyBottle = true;
+            if (isProtected(bottle)) anyProtected = true;
+        }
+        if (!anyProtected) return;
+        boolean covered = anyBottle;
+        if (covered) for (int slot = 0; slot < 3; slot++) {
+            var bottle = contents.getItem(slot);
+            if (bottle==null || bottle.isEmpty()) continue;
+            boolean matched = recipes.matchesBrewing(bottle,ingredient);
+            if ((isProtected(bottle) || isProtected(ingredient)) && !matched) {
+                covered = false;
+                break;
             }
+        }
+        if (!covered) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

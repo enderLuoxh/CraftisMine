@@ -30,17 +30,17 @@ public final class DogIntegration {
     }
     public void start() {
         var api = services.load(CraftisMine.class);
-        if (api!=null && api.version()==1)
+        if (api!=null && api.version()==2)
             services.register(DogContextProvider.class,provider,core,ServicePriority.Normal);
     }
     public void stop() { services.unregister(DogContextProvider.class,provider); }
     public void changed(UUID id) {
         var api = services.load(CraftisMine.class);
-        if (api!=null && api.version()==1) api.refresh(id);
+        if (api!=null && api.version()==2) api.refresh(id);
     }
     public String inspect(Player p) {
         var api = services.load(CraftisMine.class);
-        if (api==null || api.version()!=1) return "SERVICE_UNAVAILABLE";
+        if (api==null || api.version()!=2) return "SERVICE_UNAVAILABLE";
         var item = api.identify(p.getInventory().getItemInMainHand());
         return item.map(Object::toString).orElse("unrecognized")+" "
             +api.policy(p,CraftisMine.Trigger.HIT).reason();

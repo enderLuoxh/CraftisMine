@@ -1,67 +1,146 @@
-# CraftisMine 0.2
+# CraftisMine 0.5
 
-大黑狗 Paper 26.3 自定义物品与严格配方框架。插件名 CraftisMine，Gradle 的 jar 任务固定输出 `build/libs/CraftisMine.jar`。本版本已通过 Gradle 构建、离线回归与 Paper 26.3 build 277 本地烟测，尚未在正式服部署。
+大黑狗 Paper 26.3 自定义物品与配方框架。插件名 CraftisMine，Gradle 的 jar 任务固定输出 `build/libs/CraftisMine.jar`。
 
-## 管理员入口
+0.4 把物品定义和配方拆开：`items/` 用 `material` + `components` 描述物品，`recipes/` 用原版风格的 JSON 描述合成、切石、烧炼、锻造和酿造配方。此版本已在 Paper 26.3 测试服与 Geyser 基岩端联调，尚未在正式服部署。
+0.5 新增 `drops/` 怪物掉落配置：可按生物、概率、数量与是否仅玩家击杀配置掉落，掉落物直接按物品定义生成；抢夺加成套用原版 `random_chance_with_enchanted_bonus` 的 `enchanted_chance` LevelBasedValue 写法。
 
-首次启用才会在插件数据目录创建 items/ 并投放三份关闭的示例。目录已存在时请自行合并更新。每个 .yml 一个物品，UTF-8，文件名不参与身份。全部未启用时注册表为空。没有自动发放、实体数值加成或脚本；配方由物品配置显式声明。
+## 配置目录
 
-1. 在 src/main/resources/items 中按用途参考 cap.yml（头槽，带一条有序配方）、hand.yml（主手命中）或 token.yml（普通物品）。新增独立文件，使用从未占用的 craftismine:小写英文标识。ID 发布后保持稳定。
-2. schema 固定为 1。revision 为正整数，改变它会让旧 PDC 版号失配，发布前另行规划兼容。material 用 Paper 枚举名，display 为纯文本。slot 支持 HEAD、CHEST、LEGS、FEET、HAND、OFF_HAND、NONE。头胸腿脚使用对应原版装备。普通物品用 NONE 和空 effects。
-3. 填好 java_model 和 bedrock_id，按 [双端素材](docs/Assets.md) 另行验收。enabled 默认填 false，确认后再启用。关闭的配置也参加语法、ID、引用和阈值检查。实际 ItemStack 构造与原生槽位匹配仅对开启项检查。
-4. 每件最多配置一种演示效果。wear_cue 仅用于护甲槽，threshold 为最低饥饿值 0–20，符合条件时只给本人显示独立 BossBar。hit_cue 限 HAND，threshold 为最低最终伤害点 1–100，近战命中只发一次动作栏提示。阈值取整数且含等号。未提供 DogCore 服务时两者都不触发。
-5. 可选配方声明在产物物品的 `recipe` 字段中，省略就不注册。支持无序与有序、1–9 个精确材料以及 1–64 的输出数量；旧版 `key + ingredients` 无序写法保持不变。启用配方要求产物的自定义原料已启用；禁用配方也参加语法、引用和冲突检查。禁止自引、重复键、同材料组合。完整字段、精确匹配与隔离语义见 [配方表与组件隔离](docs/Recipes.md)。
-
-```yaml
-recipe:
-  key: craftismine:cap_test
-  type: shaped
-  pattern:
-    - " A "
-    - "ABA"
-    - " A "
-  ingredients:
-    A: minecraft:leather
-    B: craftismine:token
-  count: 1
+```text
+plugins/CraftisMine/
+├─ items/
+│  └─ <物品>.yml
+├─ recipes/
+│  ├─ crafting/       # minecraft:crafting_shaped / crafting_shapeless
+│  ├─ stonecutting/   # minecraft:stonecutting
+│  ├─ furnace/        # minecraft:smelting / blasting / smoking / campfire_cooking
+│  ├─ smithing/       # minecraft:smithing_transform
+│  └─ brewing/        # minecraft:brewing
+└─ drops/
+   └─ <生物>.yml      # entity + drops（概率/数量/仅玩家击杀）
 ```
 
-旧版无序示例：
+- 物品 ID 由 `items/` 下的相对路径生成：`items/alice_halo.yml` → `craftismine:alice_halo`。
+- 配方 ID 由相对 `recipes/` 的路径生成：`recipes/crafting/alice_halo.json` → `craftismine:crafting/alice_halo`。
+- 旧版“物品 YAML 内嵌 recipe”的写法不迁移，也不再接受。
+- 一个产物可以有多条配方；配方位于哪个目录，其 `type` 必须属于该目录允许的类型。
+- 加载/重载前会完整校验；失败时保留旧配置和旧配方。
+- 怪物掉落见 [怪物掉落](docs/Drops.md)：
 
 ```yaml
-recipe:
-  key: craftismine:token_from_paper
-  ingredients:
-    - minecraft:paper
-    - minecraft:redstone
+# drops/zombie.yml
+entity: minecraft:zombie
+drops:
+  - id: craftismine:alice_halo
+    unenchanted_chance: 0.5
+    enchanted_chance:
+      type: minecraft:linear
+      base: 1.0
+      per_level_above_first: 0.0
+    count: 1
+    only_player_kill: true
 ```
 
-### 组件隔离
+## 物品定义
 
-- CraftisMine 配方使用 `RecipeChoice.exactChoice`：`craftismine:magic_sugar` 不能用普通糖代替；要求 `minecraft:paper` 的配方也不会接受带额外组件的纸。
-- Paper 优先选择运行时添加的配方，因此合成格同时满足 CraftisMine 配方与原版/数据包配方时，得到 CraftisMine 配方产物。
-- 带了 CraftisMine PDC 的已定义（以及旧版本/已下架）物品不会参与任何非 CraftisMine 原版配方：工作台/2×2、合成器、铁砧、砂轮、锻造台、切石机、制图台、织布机、熔炉/高炉/烟熏炉/营火和酿造台均被拦截。实现见 `RecipeIsolation`。
-- 不保护没有 CraftisMine PDC 的第三方物品（例如 CraftEngine 物品）；不限制燃料、堆肥、附魔、交易等非配方用途。细节与限制以 [docs/Recipes.md](docs/Recipes.md) 为准。
+```yaml
+# items/alice_halo.yml -> craftismine:alice_halo
+material: minecraft:netherite_helmet
+components:
+  minecraft:custom_name: "alice 的光环"
+  minecraft:item_model: archive_halo_re:alice
+  minecraft:equippable:
+    slot: head
+    equip_sound: minecraft:item.armor.equip_netherite
+    allowed_entities: minecraft:player
+    equip_on_interact: true
+```
 
-### 运维命令
+- `material`：必填，`minecraft:` 物品 ID。
+- `components`：可选，原版数据组件映射；直接按对应版本的物品组件语法写。示例见 [0.4 素材说明](docs/Assets.md)。
+- `enabled`：可选，默认 `true`。
+- `slot`：可选；省略时只根据底材推断护甲槽（`_HELMET`→`HEAD` 等），其它为 `NONE`。`slot` 只是 CraftisMine 效果判定用，不是原版 `equippable` 组件。
+- `effects`：可选，默认 `[]`；支持 `wear_cue`（最低饥饿值 0–20，需护甲/非手槽）与 `hit_cue`（最低伤害 1–100，需 `slot: HAND`）。每件最多一个。
+- 0.3 的 `display`、`java_model`、`bedrock_id`、`revision`、`schema` 和 `id` 字段不再使用：名称、模型、装备等由 `components` 表达，身份由完整 `material + components` 决定。
+- 物品制作时不再写入隐藏的 CraftisMine PDC；`identify` 通过比较 `material + components` 找出对应定义。两个启用的定义不能有相同的 `material + components`。
 
-全部要求 craftismine.admin（默认 op）。`/craftismine give` 还要求显式授予 craftismine.demo（默认 false），且只向本人给一个已启用的样品。
+## 配方结构
 
-- `/craftismine check`：只读取候选配置和检查冲突（含配方键和已注册配方冲突），不替换运行状态。
-- `/craftismine reload`：校验后替换快照并重新注册配方；失败保留原表。
-- `/craftismine list`：列出当前启用 ID。
-- `/craftismine recipes`：列出当前已注册配方、形态与产物数量。
+配方是 JSON（也接受 YAML 的 JSON 子集）。顶层 `type` 使用原版命名空间 ID。公共可选字段 `group`、`category`、`show_notification` 会被接受并忽略；`_` 开头的顶层字段/注释字段会被忽略。
+
+每个原料先写在 `raw` 里，之后用 `key` 引用：
+
+```json
+{
+  "type": "minecraft:crafting_shaped",
+  "raw": [
+    { "key": "S", "id": "craftismine:arcane_sugar", "components": {} },
+    { "key": "R", "id": "minecraft:redstone" }
+  ],
+  "pattern": [" S ", "SRS", " S "],
+  "result": {
+    "id": "craftismine:alice_halo",
+    "count": 1,
+    "components": { "minecraft:enchantment_glint_override": true }
+  }
+}
+```
+
+- `raw[].key`：单字符、配方内唯一，并且必须被该配方的 pattern/ingredients/ingredient/template/base/addition/input/reagent 使用。
+- `raw[].id`：`minecraft:<物品>` 或 `craftismine:<物品定义 ID>`。
+- `raw[].components`：可选的**组件匹配谓词**。它是原版 `DataComponentPredicate` 的 JSON 语法，例如 `potion_contents.effects.contains`，不是产物组件补丁。未写/`{}` 表示只按 id 匹配：
+  - `minecraft:<id>` 不写 components → 只匹配**没有任何额外组件的纯原版物品**（例如 `minecraft:glowstone_dust` 不会匹配带 `custom_name` 的自定义星尘）。
+  - `minecraft:<id>` 写 components → 底材 + 给定组件谓词（允许额外组件）。
+  - `craftismine:<id>` → 先要求实际物品与物品定义的完整 `material + components` 相等；若还写了 components，再额外满足该谓词。
+- `result`（酿造用 `output`）是原版 `ItemStackTemplate` 结构：`id`、可选的 `count`（默认 1，1–64）、可选的 `components`（产物组件补丁）。
+  - `id` 为 `craftismine:<id>`：以该物品定义的 `components` 为底，再应用 `result.components`。
+  - `id` 为 `minecraft:<id>`：以原版物品为底，应用 `result.components`。
+  - `count` 不能超过最终物品的最大堆叠数。
+- 旧版 `key` 配方字段、`ingredients` 内联物品 ID、标签、多选一数组和 `type: shaped` 等插件自定义类型名都不再使用；一律通过 `raw` 引用原料。
+
+### 配方类型
+
+| 目录 | 允许的 `type` | 关键字段 |
+|---|---|---|
+| `crafting/` | `minecraft:crafting_shaped` | `raw`、`pattern`、`result` |
+| `crafting/` | `minecraft:crafting_shapeless` | `raw`、`ingredients`（key 列表）、`result` |
+| `stonecutting/` | `minecraft:stonecutting` | `raw`、`ingredient`（key）、`result` |
+| `furnace/` | `minecraft:smelting`、`blasting`、`smoking`、`campfire_cooking` | `raw`、`ingredient`、`result`、可选 `experience`（0–1000，默认 0）、`cookingtime`（1–72000；默认 200，营火 600） |
+| `smithing/` | `minecraft:smithing_transform` | `raw`、`template`、`base`、`addition`、`result` |
+| `brewing/` | `minecraft:brewing` | `raw`、`input`、`reagent`、`output` |
+
+- `crafting_shaped`：`pattern` 为 1–3 行、每行 1–3 字符的矩形；空格是空位。
+- `crafting_shapeless`：`ingredients` 为 1–9 个 raw key；重复 key 表示数量。
+- `smithing_transform` 使用 `copyDataComponents=true`：**先复制 base 的原组件，再应用 result.components**。`result.id` 指向物品定义时，该定义的组件也作为 result 补丁的一部分生效。
+- `brewing` 的 `output.components` **直接定义产物组件**，不会从 input/reagent 复制组件。
+- 不支持的 `type`（如 `crafting_transmute`、`crafting_dye`、`crafting_imbue`、`crafting_decorated_pot`、`crafting_special_*`、`smithing_trim`、`stonecutting` 以外的特殊类型）会直接报错。
+
+完整字段、匹配语义和示例见 [配方表与组件隔离](docs/Recipes.md)。构建该版本所需的组件与物品栈解析逻辑位于 `paper/Components.java`。
+
+## 隔离
+
+- 物品是否属于 CraftisMine 由“完整 `material + components` 是否等于某个已启用定义”判断；没有隐藏 PDC。
+- 本插件配方命中时放行：合成台/2×2、酿造台、锻造台、切石机、熔炉/高炉/烟熏炉/营火。
+- 其它含 CraftisMine 物品的原版配方入口仍由 `RecipeIsolation` 清空或取消：合成台、合成器、铁砧、砂轮、切石机、制图台、织布机、酿造台、烹饪站点等。
+- 详情：见 [docs/Recipes.md](docs/Recipes.md)。
+
+## 运维命令
+
+全部要求 `craftismine.admin`（默认 op）；`/craftismine give` 还要求显式授予 `craftismine.demo`。
+支持 Tab 补全：动作、`give` 的已启用物品 ID、`why` 的 trigger 名称。
+
+- `/craftismine check`：解析 items + recipes 并检查冲突，不替换运行状态。
+- `/craftismine reload`：重新读取并注册；失败保留旧表。
+- `/craftismine list`：列出已启用物品 ID。
+- `/craftismine recipes`：列出已注册配方、站点与产物数量。
 - `/craftismine inspect`：查看主手身份。
-- `/craftismine why [trigger]`：查看当前触发器的区域策略。
-
-首次失败保留空表；`reload` 失败保留原表。原生配方注册失败时尝试回滚，Bukkit 不提供跨插件事务，异常后请核对服务端日志和配方。
+- `/craftismine why [trigger]`：查看当前区域/触发器策略。
 
 ## 开发与验证
 
-- src/main/java/cn/craftismine/api 提供公共契约，rules 负责定义与配方校验、身份、区域与效果生命周期，paper 负责 Paper 事件、注册、配方、隔离、命令和物品读写。依赖从 paper 指向 rules 与 api，rules 只依赖 api 和 JDK。
-- src/test/java 下有离线回归和可编译的 [DogCore 接入示例](src/test/java/cn/craftismine/example/DogIntegration.java)。见 [API 约定](docs/Integration.md)、[配方表与组件隔离](docs/Recipes.md)、[0.2 验证记录](docs/Verification.md) 和 [协作与验收](CONTRIBUTING.md)。
-- 本地使用 JDK 25，项目带 Gradle 9.5.1 wrapper：
-  - `./gradlew build`（Windows：`gradlew.bat build`）产出 `build/libs/CraftisMine.jar`，并运行 `regression` 离线断言。
-  - `./verify.ps1 -Jdk <JDK25> -PaperHome <PaperServer目录>` 读取该目录 `paper.jar` 的 `META-INF/libraries.list`，通过 Java 源码启动器在内存编译并运行断言，不启动服务、不落盘 class 或 JAR；接受任意 Paper 26.3 稳定构建。
-- `build.gradle.kts` 只编译引用 Paper API 26.3.build.277-stable、Brigadier 与 SnakeYAML，不捆绑 DogCore、CE 或 Geyser。
-- 0.2 已补充有序配方、输出数量、`/craftismine recipes` 以及 `RecipeIsolation` 原版配方隔离。验证覆盖：离线回归（配方结构/冲突/数量）、Paper 26.3 构建与真实服务端命令加载、运行时配方对原版配方的优先匹配、`exactChoice` 对自定义/普通物品的区分，以及隔离事件分发（工作台、合成器、铁砧/切石机、熔炼、酿造）。
+- 源码分层：`api` 公共契约，`rules` 定义校验与纯规则（含 `RecipeSpec`），`paper` 负责 Paper 适配、配置解析、组件 codec、配方注册与隔离。
+- `./gradlew build`（Windows：`gradlew.bat build`）会运行 `regression` 并产出 `build/libs/CraftisMine.jar`。
+- `./verify.ps1 -Jdk <JDK25> -PaperHome <Paper 26.3 目录>` 使用 Paper 依赖在内存编译并运行回归；需要目录内名为 `paper.jar` 的 Paper 26.3 服务端。
+- 测试服（位于仓库外）包含 17 个物品、11 条配方（覆盖全部五类目录），以及用于验证组件谓词、结果组件、base 组件复制和酿造 output 组件的测试配置；这些不属于仓库。
+- 0.4 的验证记录见 [docs/Verification.md](docs/Verification.md)。0.2/0.3 历史记录保留在文件后半部分。

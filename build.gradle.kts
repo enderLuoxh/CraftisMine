@@ -1,7 +1,7 @@
 plugins { java }
 
 group = "cn.craftismine"
-version = "0.2.0"
+version = "0.5.1"
 
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 repositories {

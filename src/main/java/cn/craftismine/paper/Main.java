@@ -17,9 +17,10 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.plugin.java.JavaPlugin;
 import java.util.*;
 
-public final class Main extends JavaPlugin implements Listener {
+public final class Main extends JavaPlugin implements Listener, TabExecutor {
     private final Catalog catalog = new Catalog();
     private final Recipes recipes = new Recipes();
+    private final Drops drops = new Drops(catalog);
     private final Session session = new Session(this::livePolicy);
 
     private Decision livePolicy(UUID id, Trigger trigger) {
@@ -34,12 +35,17 @@ public final class Main extends JavaPlugin implements Listener {
     @Override public void onEnable() {
         if (!getDataFolder().toPath().resolve("items").toFile().exists())
             for (String file : List.of("cap","hand","token")) saveResource("items/"+file+".yml",false);
+        getDataFolder().toPath().resolve("recipes").toFile().mkdirs();
+        getDataFolder().toPath().resolve("drops").toFile().mkdirs();
         api = new Endpoint(catalog,getServer().getServicesManager(),this::invalidate);
         try { load(false); }
         catch (Exception ex) { getLogger().severe("Empty registry. "+ex.getMessage()); }
         getServer().getPluginManager().registerEvents(this,this);
         getServer().getPluginManager().registerEvents(new RecipeIsolation(catalog,recipes),this);
+        getServer().getPluginManager().registerEvents(drops,this);
         api.start(getServer().getServicesManager(),this);
+        // Other plugins/datapack reloads may append recipes after ours; keep our matches last.
+        getServer().getScheduler().runTaskTimer(this,recipes::ensurePriority,1L,100L);
         reset();
         getServer().getScheduler().runTaskTimer(this,() -> {
             if (!catalog.current().isEmpty()) Bukkit.getOnlinePlayers().forEach(this::sync);
@@ -56,9 +62,16 @@ public final class Main extends JavaPlugin implements Listener {
     }
 
     private void load(boolean dry) throws Exception {
-        var items = Config.read(getDataFolder().toPath().resolve("items"));
-        if (dry) recipes.prepare(catalog.validate(items,Items::material));
-        else catalog.reload(items,Items::material,recipes::install);
+        var definitions = Config.readItems(getDataFolder().toPath().resolve("items"));
+        var recipeSpecs = Config.readRecipes(getDataFolder().toPath().resolve("recipes"));
+        var dropRules = Config.readDrops(getDataFolder().toPath().resolve("drops"));
+        var active = catalog.validate(definitions,Items::material);
+        var prepared = recipes.prepare(active,recipeSpecs);
+        Drops.validate(active,dropRules);
+        if (dry) return;
+        recipes.install(prepared);
+        catalog.install(active);
+        drops.install(dropRules);
     }
 
     private void reset() {
@@ -91,11 +104,11 @@ public final class Main extends JavaPlugin implements Listener {
             for (var effect : d.effects()) if (effect instanceof WearCue cue) {
                 var item = bySlot.computeIfAbsent(d.slot(), slot ->
                     api.identify(p.getInventory().getItem(EquipmentSlot.valueOf(slot.name()))))
-                    .filter(i -> i.origin()==Origin.PDC && i.id().equals(d.id()));
+                    .filter(i -> i.id().equals(d.id()));
                 if (item.isEmpty()) continue;
                 worn.add(d.id());
                 session.wear(id,item.get(),cue,p.getFoodLevel(),ignored -> {
-                    var bar = BossBar.bossBar(Component.text(d.display()),1,BossBar.Color.BLUE,BossBar.Overlay.PROGRESS);
+                    var bar = BossBar.bossBar(Items.displayName(d),1,BossBar.Color.BLUE,BossBar.Overlay.PROGRESS);
                     p.showBossBar(bar);
                     return () -> p.hideBossBar(bar);
                 });
@@ -109,7 +122,7 @@ public final class Main extends JavaPlugin implements Listener {
         if (!(e.getDamager() instanceof Player p) || e.isCancelled() || !seen.first(e)
                 || catalog.current().isEmpty()) return;
         var identity = api.identify(p.getInventory().getItemInMainHand());
-        if (identity.isEmpty() || identity.get().origin()!=Origin.PDC) return;
+        if (identity.isEmpty()) return;
         var d = catalog.current().get(identity.get().id());
         if (d.slot()!=Slot.HAND || !api.policy(p,Trigger.HIT).allowed()) return;
         UUID id = p.getUniqueId(), world = p.getWorld().getUID();
@@ -120,7 +133,7 @@ public final class Main extends JavaPlugin implements Listener {
             for (var effect : d.effects()) if (effect instanceof HitCue cue)
                 session.hit(id,identity.get(),cue,e.getFinalDamage(),e.isCancelled(),
                     ignored -> {
-                        p.sendActionBar(Component.text(d.display()+" · 命中"));
+                        p.sendActionBar(Items.displayName(d).append(Component.text(" · 命中")));
                         return () -> {};
                     });
         });
@@ -156,6 +169,40 @@ public final class Main extends JavaPlugin implements Listener {
     static boolean permitted(boolean admin, boolean demo, String action) {
         return admin && (!"give".equals(action) || demo);
     }
+
+    @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        return tabComplete(args, catalog.current().keySet(),
+            Arrays.stream(Trigger.values()).map(t -> t.name().toLowerCase(Locale.ROOT)).toList(),
+            sender.hasPermission("craftismine.admin"), sender.hasPermission("craftismine.demo"),
+            sender instanceof Player);
+    }
+
+    /** Pure completion logic, kept separate so it can be regression-tested without a server. */
+    static List<String> tabComplete(String[] args, Collection<String> itemIds, Collection<String> triggers,
+                                    boolean admin, boolean demo, boolean player) {
+        if (!admin) return List.of();
+        String prefix = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        if (args.length <= 1) {
+            var actions = new ArrayList<>(List.of("check", "reload", "list", "recipes"));
+            if (player) {
+                actions.add("inspect");
+                actions.add("why");
+                if (demo) actions.add("give");
+            }
+            return actions.stream().filter(a -> a.startsWith(prefix)).sorted().toList();
+        }
+        String action = args[0].toLowerCase(Locale.ROOT);
+        if (args.length != 2) return List.of();
+        String value = args[1].toLowerCase(Locale.ROOT);
+        if (action.equals("give") && player && demo) {
+            return itemIds.stream().filter(id -> id.toLowerCase(Locale.ROOT).startsWith(value)).sorted().toList();
+        }
+        if (action.equals("why") && player) {
+            return triggers.stream().filter(t -> t.toLowerCase(Locale.ROOT).startsWith(value)).sorted().toList();
+        }
+        return List.of();
+    }
+
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args) {
         if (args.length==0) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
@@ -173,9 +220,19 @@ public final class Main extends JavaPlugin implements Listener {
                     if (active.isEmpty()) sender.sendMessage("当前没有已注册配方");
                     else sender.sendMessage(active.entrySet().stream().map(e -> {
                         var r = e.getValue();
-                        var shape = r instanceof org.bukkit.inventory.ShapedRecipe shaped
-                            ? "有序 " + shaped.getShape().length + "x" + shaped.getShape()[0].length() : "无序";
-                        return e.getKey() + " [" + shape + "] -> " + r.getResult().getType().name() + " x" + r.getResult().getAmount();
+                        var kind = switch (r) {
+                            case org.bukkit.inventory.ShapedRecipe shaped -> "有序 " + shaped.getShape().length + "x" + shaped.getShape()[0].length();
+                            case org.bukkit.inventory.ShapelessRecipe ignored -> "无序";
+                            case org.bukkit.inventory.BrewingRecipe ignored -> "酿造台";
+                            case org.bukkit.inventory.SmithingTransformRecipe ignored -> "锻造台";
+                            case org.bukkit.inventory.StonecuttingRecipe ignored -> "切石机";
+                            case org.bukkit.inventory.FurnaceRecipe cooking -> "熔炉 " + cooking.getCookingTime() + "t";
+                            case org.bukkit.inventory.BlastingRecipe cooking -> "高炉 " + cooking.getCookingTime() + "t";
+                            case org.bukkit.inventory.SmokingRecipe cooking -> "烟熏炉 " + cooking.getCookingTime() + "t";
+                            case org.bukkit.inventory.CampfireRecipe cooking -> "营火 " + cooking.getCookingTime() + "t";
+                            default -> r.getClass().getSimpleName();
+                        };
+                        return e.getKey() + " [" + kind + "] -> " + r.getResult().getType().name() + " x" + r.getResult().getAmount();
                     }).toList().toString());
                 }
                 default -> {

@@ -22,7 +22,7 @@ public final class Session {
     public void wear(UUID player, Identity item, WearCue cue, int food,
                       Handler<WearCue> handler) {
         var grants = active.computeIfAbsent(player, id -> new HashMap<>());
-        if (item.origin() != Origin.PDC || food < cue.minFood() || !policy.apply(player,Trigger.PASSIVE).allowed()) {
+        if (item.origin() != Origin.DEFINITION || food < cue.minFood() || !policy.apply(player,Trigger.PASSIVE).allowed()) {
             release(grants,item.id());
             if (grants.isEmpty()) active.remove(player);
         } else if (!grants.containsKey(item.id())) {
@@ -32,7 +32,7 @@ public final class Session {
 
     public void hit(UUID player, Identity item, HitCue cue, double damage, boolean cancelled,
                     Handler<HitCue> handler) {
-        if (!cancelled && item.origin() == Origin.PDC && damage >= cue.minDamage() && policy.apply(player,Trigger.HIT).allowed())
+        if (!cancelled && item.origin() == Origin.DEFINITION && damage >= cue.minDamage() && policy.apply(player,Trigger.HIT).allowed())
             handler.apply(cue).run(); // instant only
     }
 
