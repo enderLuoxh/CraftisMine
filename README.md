@@ -40,3 +40,7 @@ Java 与基岩资源包单独维护，已进行双端联调，尚未部署正式
 | [Assets](docs/Assets.md) | 双端资源 |
 | [Integration](docs/Integration.md) | 扩展 API |
 | [Verification](docs/Verification.md) | 验证记录 |
+
+## 开源协议
+
+开发者：enderLuoxh。自有原创代码使用 [MIT](LICENSE)，第三方依赖与资源保留各自授权。
